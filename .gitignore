@@ -3,3 +3,10 @@
 dist/
 .DS_Store
 *.xcuserstate
+xcuserdata/
+DerivedData/
+*.xcodeproj/
+.vscode/
+.idea/
+node_modules/
+.claude/

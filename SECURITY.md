@@ -1,7 +1,24 @@
-# Security
+# Security policy
 
-Treat model programs, document contents and terminal output as untrusted. The official runtime interprets a limited component language. There is no command execution action. Clipboard writes require a button press. Browser links are restricted to HTTP and HTTPS. Editor navigation requires confirmation and a regular file inside the command directory after symlink resolution. Verify the app handling any URL scheme.
+## Reporting a vulnerability
 
-Only explicit invocations of the separate nb executable launch user-specified commands. The app never sends a command to the wrapper. Local datagrams use an owner-only directory, 0600 socket, random session token, packet cap and type checks. They are best effort. Processes running as your account can read your files and token. Do not use this bridge for sensitive command output.
+Please **do not open a public issue**. Report privately through
+[GitHub Security Advisories](https://github.com/alphasafal/notchburn/security/advisories/new)
+(**Security → Report a vulnerability**). Include the version, macOS version and a minimal,
+redacted reproduction. You should get an acknowledgement within 72 hours.
 
-Use HTTPS outside the loopback interface. Redirects are refused on model requests. The app does not isolate widgets into separate processes. Upstream limits and input checks reduce risk but do not guarantee crash containment. This preview has no notarization or independent security review. Report issues privately to the maintainer with a minimal redacted example.
+Supported versions: the latest release only.
+
+## Threat model
+
+Model programs, document contents and terminal output are untrusted.
+
+- **Rendering:** the official OpenUI runtime interprets a limited component language. There is no command-execution action. Untrusted text is embedded only as escaped literals.
+- **Actions:** every Mac action (open link, open file at line, calendar, reminders, timer, pin) needs a click and a confirmation. Links are limited to HTTP(S). Editor navigation requires a regular file inside the command's folder after symlink resolution. Copying multi-line or shell-like text from a live model shows a preview first.
+- **Local data:** calendar titles, location ETAs, files and system status are never sent back to the model as conversation context. Weather and driving directions ask per place.
+- **Terminal bridge:** only explicit `nb` invocations run commands; the app never sends commands. Datagrams use an owner-only directory, a 0600 socket, a random per-session token, a size cap, type checks and a single-owner lock. Processes running as your user account can read the token. Don't pipe secrets through `nb`.
+- **Network:** HTTPS is required outside loopback, and redirects are refused on model requests. Keys are stored in the Keychain per endpoint.
+
+## Known limitations
+
+Preview builds are ad-hoc signed, without a hardened runtime or notarization. Widgets are not isolated in separate processes. File parsing (PDFKit, Vision) runs in the app process. Moving parsing into a sandboxed XPC helper is on the roadmap.

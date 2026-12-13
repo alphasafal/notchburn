@@ -1,80 +1,141 @@
-# Notchburn 0.2.0
+<div align="center">
 
-![Local focus timer streaming into the native panel and shrinking into a pin](docs/Demo.gif)
+<img src="docs/Demo.gif" alt="A focus timer streams into the notch panel, then shrinks into a live pin" width="720">
 
-Ask a question, drop a file or run a command and get an interactive SwiftUI panel at the top of your Mac.
+# Notchburn
 
-## What changed
+**Your MacBook notch, turned into tiny live apps.**
+Ask a question, drop a file or run a command, and get a native, interactive SwiftUI widget that grows out of the notch, not a wall of chat text.
 
-The question field stays at the top while the answer grows. The composer uses the system glass material on macOS 26 and later with a solid fallback for earlier versions and Reduce Transparency. Reduce Motion turns off panel resizing animations and digit transitions. The panel stays within 420 points.
+[![CI](https://github.com/alphasafal/notchburn/actions/workflows/build.yml/badge.svg)](https://github.com/alphasafal/notchburn/actions/workflows/build.yml)
+[![Release](https://img.shields.io/github/v/release/alphasafal/notchburn?include_prereleases&sort=semver)](https://github.com/alphasafal/notchburn/releases)
+![macOS 14+](https://img.shields.io/badge/macOS-14%2B-black?logo=apple)
+![Swift 6.4](https://img.shields.io/badge/Swift-6.4-F05138?logo=swift&logoColor=white)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+[![Built with OpenUI](https://img.shields.io/badge/built%20with-OpenUI-ff6e36)](https://github.com/thesysdev/openui)
 
-- Use **⌘N** to start a question or **⌘,** for settings while the panel is active. **⌘Q** quits the app.
-- Pause, resume and restart a focus timer. Paused time survives pin restoration. Click **Pin to notch** and confirm to keep it after closing the panel.
-- Select a bar or line point to keep the value in view. Click **Show total** to return to the sum of the displayed values. The chart reads up to 500 rows.
-- Adjust a bill with the slider or use the plus and minus buttons to change one person at a time.
+[Download](https://github.com/alphasafal/notchburn/releases/latest) · [Features](#features) · [Agents & terminal](#your-terminal-and-ai-agents-in-the-notch) · [How it works](#how-it-works) · [Contributing](CONTRIBUTING.md)
 
-## Open it
+</div>
 
-If an earlier copy is running, choose **Quit Notchburn** from its flame menu before opening this version.
+---
 
-Open the supplied disk image, drag Notchburn into Applications and launch it. The ZIP contains the same app. This preview is ad-hoc signed for Apple silicon, with a macOS 14 deployment target. If macOS blocks the first launch, check the source and signature first. For a build you trust, try opening it from Finder or use **System Settings → Privacy & Security → Open Anyway** if offered. Leave system-wide security controls enabled.
+## Why
 
-Press **Option–Space** or click the flame in the menu bar. No credentials are needed for local examples. Try a focus timer and pin it. The left side cycles pins and the right side opens the selected one. Escape cancels and collapses. Command–[ returns to the prior answer. Click + for a fresh turn. The flame menu provides settings, pin selection and Quit.
+Every other notch app ships the same fixed widgets: music, a file tray, a calendar. Notchburn **generates the right interface for the moment**:
 
-## Three commands from the source folder
+| You do this | The notch becomes |
+| --- | --- |
+| Type “25 min focus” | A running timer you can pause, pin and glance at |
+| Drop a restaurant bill PDF | A split calculator with a people slider and a copy-ready message |
+| Drop a CSV | An interactive bar or line chart. Hover a point to read it |
+| Run `nb npm test` | A pass/fail summary with one-click jumps to the failing line |
+| Claude Code finishes | The island glows: “Agent finished” |
 
-Use Xcode 27 with Swift 6.4 and an internet connection for package resolution. The first build fetches OpenUI 1.3.0 and SwiftSyntax. Review the upstream macros before enabling them in Xcode.
+Answers stream in as real SwiftUI controls, rendered by the [OpenUI](https://github.com/thesysdev/openui) runtime. They are not web views or screenshots.
+
+## Features
+
+- **A Dynamic Island that feels native.** The island morphs out of the hardware cutout with one spring animation. Hover is stable and never flickers. Haptic ticks, Reduce Motion and Increase Contrast are all respected.
+- **Live pins.** Pin any answer and it stays in the notch: a countdown, a refreshing Mac-status readout, a chart. Scroll sideways to cycle up to three pins.
+- **Works offline.** Timers, bill splitting, CSV charts, PDF text and image OCR run on your Mac with no account.
+- **Bring your own model.** OpenUI Gateway, OpenRouter, any OpenAI-compatible endpoint, or **local Ollama** with no key. Keys live in the Keychain.
+- **Mac actions, with your OK.** Add calendar events and reminders, open a file at a line in VS Code, Cursor or Xcode, copy text. Every action asks first.
+- **Polite by design.** Answers keep building while you work, and the island glows when one is ready. Command results park in the island and never cover your screen. Hidden in full screen if you want.
+- **Private.** No analytics, no telemetry. You see exactly what is sent before a file leaves your Mac.
+
+## Install
+
+1. Download **Notchburn.dmg** from [Releases](https://github.com/alphasafal/notchburn/releases/latest) and drag Notchburn to **Applications**.
+2. Open it. Preview builds are ad-hoc signed and not yet notarized. If macOS blocks the first launch, check the source, then use **System Settings → Privacy & Security → Open Anyway**.
+3. Hover the notch, click the flame in the menu bar, or press **⌥ Space**.
+
+> Requires macOS 14 or later. Built for Apple silicon. On Macs without a notch, Notchburn shows a slim pill at the top of the screen.
+
+<details>
+<summary><b>Build from source</b></summary>
 
 ```sh
-swift test
-bash Scripts/package.sh
-open dist/Notchburn.dmg
+git clone https://github.com/alphasafal/notchburn.git
+cd notchburn
+swift run Notchburn          # run from source
+swift test                   # 81 checks + render snapshots
+bash Scripts/package.sh      # dist/Notchburn.dmg
 ```
 
-## Try the workflows
+Needs Xcode 27 (Swift 6.4). The first build fetches OpenUI 1.3.0 and SwiftSyntax.
+</details>
 
-- Drop a text PDF with a line such as “Grand Total ₹2,460”. Choose **Open locally**, verify the total, move the people slider and copy the split. The calculator assumes INR. It never transfers money.
-- Drop a CSV or TSV with headers and numeric columns. Choose a measure and switch between bars and a line. The first column supplies labels. A numeric first column can also be plotted.
-- For live questions, choose **Settings** and save a compatible base URL, model ID and key. The base URL includes the version path, usually `/v1`. A running local Ollama server can be used without a key. Choose a model already available there. Output quality depends on the model following the component schema. The five examples use authored, timed programs.
-- Choose **Install command-line tool** after moving the app. It creates a symlink only if your account can write to the destination and the path is unused. For a user-only alternative, run the following and ensure `~/.local/bin` is on your PATH.
+## Try it
+
+| Shortcut | Action |
+| --- | --- |
+| **⌥ Space** | Open or close (switch to ⇧⌥ Space in Settings) |
+| **Esc** | Collapse |
+| **⌘N** | New question |
+| **⌘[** | Back to the previous answer |
+| **⌘,** | Settings |
+
+- **Bill:** drop [`docs/dinner-bill.pdf`](docs/dinner-bill.pdf) → **Open locally** → slide from 4 to 5 people → **Copy message**. Amounts use your Mac's currency, with UPI wording for INR.
+- **Chart:** drop [`docs/sales.csv`](docs/sales.csv) → switch columns and bar/line → click a point to keep it.
+- **Live:** **Settings → Provider**, choose *Local Ollama* (no key) or paste a key. Ask “weather in Pune and should I carry an umbrella?”
+
+## Your terminal and AI agents in the notch
+
+Install the helper from the flame menu (**Install command-line tool…**). Then prefix any command with `nb`:
 
 ```sh
-mkdir -p "$HOME/.local/bin"
-ln -s /Applications/Notchburn.app/Contents/Helpers/nb "$HOME/.local/bin/nb"
-nb npm test
+nb npm test        # Jest, Vitest, pytest, cargo, mocha and XCTest summaries
+nb swift build     # file:line errors become "Open in editor" buttons
 ```
 
-The wrapper preserves stdout, stderr and exit status. Use it for noninteractive commands. TTY-sensitive programs can behave differently with piped output. Only the newest concurrent run is shown. The bridge parses common test summaries and file locations heuristically.
+`nb` passes stdout, stderr and the exit code through unchanged. While it runs, the island shows live progress. When it finishes, you get a ✓ or ✕ Live Activity.
 
-### Sample files
+**Claude Code / Codex hooks.** Make the island glow when your agent stops or needs you. Add this to `~/.claude/settings.json`:
 
-Try [the sample bill](docs/dinner-bill.pdf) and [weekly sales](docs/sales.csv). These are local examples. In a timed local run, the first countdown appeared about 0.24 seconds after the first chunk.
+```json
+{
+  "hooks": {
+    "Stop": [{ "hooks": [{ "type": "command", "command": "nb --notify" }] }],
+    "Notification": [{ "hooks": [{ "type": "command", "command": "nb --notify" }] }]
+  }
+}
+```
 
-![Split a bill](docs/Bill.png)
-
-![Plot a column](docs/Chart.png)
+Any script can do the same: `nb --notify "Deploy finished 🚀"`.
 
 ## How it works
 
 ```mermaid
-flowchart TD
-  A[Notch panel] --> Q[Question]
-  A --> D[Drop and review]
-  D --> L[Local program]
-  D --> M[Selected model]
-  Q --> M
-  C[nb terminal bridge] --> L
-  M --> R[OpenUI Lang runtime]
+flowchart LR
+  Q[Question] --> M[Your model]
+  D[Dropped file] -->|reviewed| L[On-device program]
+  D -->|approved| M
+  C[nb / agent hooks] --> L
+  M -->|OpenUI Lang stream| R[OpenUI runtime]
   L --> R
-  R --> V[SwiftUI controls]
-  V --> P[Compact pin]
+  R --> V[Native SwiftUI widgets]
+  V --> P[Live pin in the notch]
   V --> X[Confirmed Mac action]
 ```
 
-OpenUI owns parsing, state bindings, actions and query intervals. The app supplies SwiftUI views and read-only providers. A visible pin with queries keeps its renderer mounted. Other pins restore their state when selected. Wake rebuilds the current view. Time targets use absolute timestamps so the countdown catches up after sleep. The panel uses screen insets and a fallback pill. Full-screen suppression uses the visible screen frame as a heuristic.
+- **Rendering:** OpenUI owns parsing, state bindings, actions and refresh intervals. Notchburn supplies 22 SwiftUI components, 7 actions and 6 read-only tools (`Sources/Notchburn/Stream/Library.swift`).
+- **The island:** the window is a fixed, click-through canvas. Only the SwiftUI `NotchShape` morphs, so tracking areas never rebuild mid-animation and hover can't oscillate. Hover uses geometric hysteresis with a short exit grace period (`Sources/Notchburn/Notch/Surface.swift`).
+- **The bridge:** `nb` talks to the app over an owner-only Unix socket with a per-session token. Packets are sized after encoding and retried on back-pressure, and UTF-8 is never split (`Sources/Bridge`).
+- **Untrusted input:** model output, file text and terminal output are treated as data. They're embedded only as escaped literals, never as code.
 
-## Development
+## Privacy & security
 
-For a component change, rebuild the executable, install `@openuidev/lang-core@1.3.0` in a development environment and run `swift run Notchburn --export-spec | node Scripts/prompt.mjs`. Review changes to the generated Swift constant. The app has no Node dependency at runtime.
+No telemetry. Live requests send only your question, time zone, the previous answer (without local-only data such as calendar titles) and any file text you approved. Details are in [PRIVACY.md](PRIVACY.md). Report vulnerabilities privately as described in [SECURITY.md](SECURITY.md).
 
-Read [Privacy](PRIVACY.md), [Security](SECURITY.md), [verification notes](VERIFICATION.md) and [next steps](ROADMAP.md). MIT licensed. The bundled runtime has its own [MIT notice](Resources/OpenUI-LICENSE.txt).
+## Roadmap
+
+Approve and deny agent tool calls from the notch, a `notchburn://` URL scheme and Shortcuts actions, a file shelf, Now Playing, an energy dashboard, a Homebrew cask and notarized builds. See [ROADMAP.md](ROADMAP.md) and vote with 👍 on issues.
+
+## Contributing
+
+PRs are welcome, and new widgets are the easiest place to start. Read [CONTRIBUTING.md](CONTRIBUTING.md) and the [Code of Conduct](CODE_OF_CONDUCT.md). If Notchburn makes your notch useful, a ⭐ helps other Mac users find it.
+
+## License
+
+[MIT](LICENSE). The bundled OpenUI runtime has its own [MIT notice](Resources/OpenUI-LICENSE.txt). Built for [#BurnTheChat](https://www.burnthechat.com/) with [@openuidev](https://x.com/openuidev).
