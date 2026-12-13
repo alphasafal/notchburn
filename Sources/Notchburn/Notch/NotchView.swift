@@ -41,8 +41,13 @@ struct NotchView: View {
         .fixedSize(horizontal: true, vertical: true)
         .transition(reduced ? .opacity : .notchContent)
       } else {
-        compact.padding(.horizontal, ears)
-          .transition(reduced ? .opacity : .notchContent)
+        if model.mode == .approval, let item = model.approvals.first {
+          ApprovalView(model: model, item: item).padding(.horizontal, ears).id(item.id)
+            .transition(reduced ? .opacity : .notchContent)
+        } else {
+          compact.padding(.horizontal, ears)
+            .transition(reduced ? .opacity : .notchContent)
+        }
         if model.mode == .island && model.active != nil && model.program.contains("Query(") {
           RenderedAnswer(model: model).id(model.renderID).frame(width: 480, height: 0).hidden()
             .accessibilityHidden(true)
@@ -75,11 +80,12 @@ struct NotchView: View {
         .allowsHitTesting(false)
     )
     .dropDestination(for: URL.self) { items, _ in
-      guard let first = items.first else { return false }
+      guard let first = items.first, model.mode != .approval else { return false }
       model.drag = false
       model.open(first)
       return true
     } isTargeted: { inside in
+      guard model.mode != .approval else { return }
       model.drag = inside
       if inside && !model.expanded { model.mode = .peek }
       if !inside && model.mode == .peek { model.collapse() }

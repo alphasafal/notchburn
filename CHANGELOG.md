@@ -6,6 +6,12 @@ All notable changes to Notchburn are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+- **Approve Claude Code from the notch.** `nb --ask` is a `PermissionRequest`/`PreToolUse` hook. The island shows the tool call with Allow, Deny and Terminal choices, and the decision goes back over a private, owner-only reply socket. Unanswered requests fall back to the terminal prompt after 45 s. Requests queue (up to five) and show over full-screen apps.
+- Only pointer clicks can approve or deny. Buttons arm after 0.7 s, and the collapsed panel can no longer take keyboard focus, so keystrokes meant for another app can't reach it.
+- Requests that were cut or contain hidden characters (newlines, ANSI, zero-width or bidi controls) are shown with visible markers and can only be denied or sent to the terminal. Each card re-arms when it reaches the front, and double-clicks never decide.
+- `Scripts/demo-ask.sh` sends a sample permission request for trying the flow or recording a demo.
+
 ## [0.3.0] - 2026-12-13
 
 ### Added

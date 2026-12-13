@@ -9,17 +9,23 @@ public struct Packet: Codable, Sendable {
   public let type: String
   public let body: String
   public let directory: String?
-  public init(token: String, id: UUID, type: String, body: String, directory: String? = nil) {
+  /// For "ask" packets: the requester's private reply socket inside the bridge folder.
+  public let reply: String?
+  public init(
+    token: String, id: UUID, type: String, body: String, directory: String? = nil,
+    reply: String? = nil
+  ) {
     self.token = token
     self.id = id
     self.type = type
     self.body = body
     self.directory = directory
+    self.reply = reply
   }
   public static func check(_ bytes: Data, token: String) -> Packet? {
     guard !token.isEmpty, bytes.count <= limit,
       let p = try? JSONDecoder().decode(Self.self, from: bytes), p.token == token,
-      ["start", "chunk", "end", "notify"].contains(p.type)
+      ["start", "chunk", "end", "notify", "ask"].contains(p.type)
     else { return nil }
     return p
   }
@@ -45,6 +51,11 @@ private func address(_ path: String, _ body: (UnsafePointer<sockaddr>, socklen_t
 private let defaultFolder = FileManager.default.urls(
   for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("Notchburn")
 
+/// Names `nb --ask` uses for its private reply sockets: "r" followed by six hex digits.
+func isReplyName(_ name: String) -> Bool {
+  name.count == 7 && name.hasPrefix("r")
+    && name.dropFirst().allSatisfy { $0.isHexDigit && !$0.isUppercase }
+}
 private func setBuffer(_ fd: Int32, _ option: Int32, _ bytes: Int32) {
   var value = bytes
   _ = setsockopt(fd, SOL_SOCKET, option, &value, socklen_t(MemoryLayout<Int32>.size))
@@ -54,6 +65,8 @@ public final class Listener: @unchecked Sendable {
   private let descriptor: Int32
   private let lock: Int32
   private let source: DispatchSourceRead
+  private let token: String
+  private let folder: URL
   public init(folder custom: URL? = nil, receive: @escaping @Sendable (Packet) -> Void) throws {
     let folder = custom ?? defaultFolder
     let socketPath = folder.appendingPathComponent("nb.sock").path
@@ -76,6 +89,10 @@ public final class Listener: @unchecked Sendable {
       throw BridgeError.socket
     }
     let token = UUID().uuidString + UUID().uuidString
+    // Reply sockets left behind by `nb --ask` processes that were killed.
+    for name in (try? fm.contentsOfDirectory(atPath: folder.path)) ?? [] where isReplyName(name) {
+      unlink(folder.appendingPathComponent(name).path)
+    }
     do {
       unlink(socketPath)
       try address(socketPath) { bind(fd, $0, $1) }
@@ -93,6 +110,8 @@ public final class Listener: @unchecked Sendable {
     setBuffer(fd, SO_RCVBUF, 1 << 20)
     descriptor = fd
     lock = lockFD
+    self.token = token
+    self.folder = folder.standardizedFileURL
     source = DispatchSource.makeReadSource(
       fileDescriptor: fd, queue: DispatchQueue(label: "notchburn.bridge", qos: .utility))
     source.setEventHandler {
@@ -115,6 +134,29 @@ public final class Listener: @unchecked Sendable {
     source.resume()
   }
   deinit { source.cancel() }
+  /// Answers an "ask" packet. The reply socket must be one an `nb` process created: inside
+  /// the owner-only bridge folder, named r-*.sock, a socket, and owned by this user. The
+  /// app never writes to any other path, whatever a packet claims.
+  @discardableResult
+  public func reply(to ask: Packet, _ body: String) -> Bool {
+    guard ask.type == "ask", let path = ask.reply else { return false }
+    let url = URL(fileURLWithPath: path).standardizedFileURL
+    let name = url.lastPathComponent
+    var info = stat()
+    guard url.deletingLastPathComponent().path == folder.path, isReplyName(name),
+      lstat(url.path, &info) == 0,
+      info.st_mode & S_IFMT == S_IFSOCK, info.st_uid == getuid()
+    else { return false }
+    let answer = Packet(token: token, id: ask.id, type: "answer", body: body)
+    guard let bytes = try? JSONEncoder().encode(answer), bytes.count <= Packet.limit else {
+      return false
+    }
+    let fd = socket(AF_UNIX, SOCK_DGRAM, 0)
+    guard fd >= 0 else { return false }
+    defer { close(fd) }
+    guard (try? address(url.path) { connect(fd, $0, $1) }) != nil else { return false }
+    return bytes.withUnsafeBytes { send(fd, $0.baseAddress, $0.count, 0) } == bytes.count
+  }
 }
 public final class Sender: Sendable {
   private static let encoder: JSONEncoder = {
@@ -125,8 +167,10 @@ public final class Sender: Sendable {
   private let descriptor: Int32
   private let token: String
   private let id = UUID()
+  private let folder: URL
   public init?(folder custom: URL? = nil) {
     let folder = custom ?? defaultFolder
+    self.folder = folder
     let socketPath = folder.appendingPathComponent("nb.sock").path
     let auth = folder.appendingPathComponent("session")
     guard let key = try? String(contentsOf: auth, encoding: .utf8), key.count == 72 else {
@@ -181,6 +225,59 @@ public final class Sender: Sendable {
       }
       publish("chunk", String(rest.prefix(take)))
       rest = rest.dropFirst(take)
+    }
+  }
+  /// Whether an "ask" with this body fits in one datagram (with a worst-case reply path).
+  public func fits(ask body: String) -> Bool {
+    let probe = Packet(
+      token: token, id: id, type: "ask", body: body,
+      reply: folder.appendingPathComponent("r000000").path)
+    return ((try? Self.encoder.encode(probe))?.count ?? .max) <= Packet.limit
+  }
+  /// Path of the reply socket while an ask is waiting, so a signal handler can remove it.
+  nonisolated(unsafe) public static var pendingReply: String?
+  /// Sends an "ask" packet and waits for the app's answer on a private reply socket.
+  /// Returns the answer body, or nil if there is no answer before the deadline.
+  public func ask(_ body: String, timeout: TimeInterval) -> String? {
+    // "r" + 6 characters: no longer than "nb.sock", so if the bridge fits sun_path, so does this.
+    let name =
+      "r"
+      + String(UUID().uuidString.replacingOccurrences(of: "-", with: "").prefix(6))
+      .lowercased()
+    let path = folder.appendingPathComponent(name).path
+    let fd = socket(AF_UNIX, SOCK_DGRAM, 0)
+    guard fd >= 0 else { return nil }
+    defer {
+      close(fd)
+      unlink(path)
+    }
+    let previous = umask(0o077)
+    let bound = (try? address(path) { bind(fd, $0, $1) }) != nil
+    umask(previous)
+    guard bound, chmod(path, 0o600) == 0 else { return nil }
+    Self.pendingReply = path
+    defer { Self.pendingReply = nil }
+    setBuffer(fd, SO_RCVBUF, Int32(Packet.limit * 4))
+    let packet = Packet(token: token, id: id, type: "ask", body: body, reply: path)
+    guard let bytes = try? Self.encoder.encode(packet), bytes.count <= Packet.limit,
+      bytes.withUnsafeBytes({ send(descriptor, $0.baseAddress, $0.count, 0) }) == bytes.count
+    else { return nil }
+    let deadline = Date().addingTimeInterval(max(1, timeout))
+    var buffer = [UInt8](repeating: 0, count: Packet.limit + 1)
+    while true {
+      let left = deadline.timeIntervalSinceNow
+      guard left > 0 else { return nil }
+      var wait = timeval(tv_sec: Int(left), tv_usec: Int32((left - floor(left)) * 1_000_000))
+      setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &wait, socklen_t(MemoryLayout<timeval>.size))
+      let n = recv(fd, &buffer, buffer.count, 0)
+      if n < 0 {
+        if errno == EINTR { continue }
+        return nil  // timed out
+      }
+      guard let reply = try? JSONDecoder().decode(Packet.self, from: Data(buffer.prefix(n))),
+        reply.token == token, reply.type == "answer", reply.id == id
+      else { continue }
+      return reply.body
     }
   }
   deinit { close(descriptor) }
