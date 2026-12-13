@@ -42,6 +42,7 @@ Answers stream in as real SwiftUI controls, rendered by the [OpenUI](https://git
 - **Bring your own model.** OpenUI Gateway, OpenRouter, any OpenAI-compatible endpoint, or **local Ollama** with no key. Keys live in the Keychain.
 - **Mac actions, with your OK.** Add calendar events and reminders, open a file at a line in VS Code, Cursor or Xcode, copy text. Every action asks first.
 - **Polite by design.** Answers keep building while you work, and the island glows when one is ready. Command results park in the island and never cover your screen. Hidden in full screen if you want.
+- **Light.** Settles to **0% CPU and about 50 MB of memory** when idle (release build on Apple silicon), with no polling loops.
 - **Private.** No analytics, no telemetry. You see exactly what is sent before a file leaves your Mac.
 
 ## Install
