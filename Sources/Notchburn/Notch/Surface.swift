@@ -73,9 +73,13 @@ final class NotchPanel: NSPanel {
   /// The island lives on the built-in notch display unless the user prefers the pointer's display.
   var screen: NSScreen? {
     if UserDefaults.standard.bool(forKey: "followPointer") {
-      return NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) } ?? NSScreen.main
+      // NSMouseInRect includes the top edge, where the pointer sits when it hits the notch.
+      return NSScreen.screens.first { NSMouseInRect(NSEvent.mouseLocation, $0.frame, false) }
+        ?? panel.screen ?? NSScreen.screens.first
     }
-    return NSScreen.screens.first { $0.safeAreaInsets.top > 0 } ?? NSScreen.main
+    // The built-in notch display, else the menu-bar display. Never NSScreen.main, which
+    // follows keyboard focus and would make the island jump between displays.
+    return NSScreen.screens.first { $0.safeAreaInsets.top > 0 } ?? NSScreen.screens.first
   }
   func setup(_ model: Store) {
     self.model = model
@@ -106,10 +110,12 @@ final class NotchPanel: NSPanel {
       observers.append(m)
     }
     if let m = NSEvent.addLocalMonitorForEvents(
-      matching: [.keyDown, .leftMouseDown, .scrollWheel, .mouseMoved, .leftMouseDragged],
+      matching: [
+        .keyDown, .leftMouseDown, .scrollWheel, .mouseMoved, .leftMouseDragged, .leftMouseUp,
+      ],
       handler: { [weak self] event in
         guard let self else { return event }
-        if event.type == .mouseMoved || event.type == .leftMouseDragged {
+        if [.mouseMoved, .leftMouseDragged, .leftMouseUp].contains(event.type) {
           self.track()
           return event
         }
@@ -142,7 +148,7 @@ final class NotchPanel: NSPanel {
               default: break
               }
             }
-          } else if event.type == .scrollWheel, model.mode == .island,
+          } else if event.type == .scrollWheel, model.mode == .island, !model.busy,
             abs(event.scrollingDeltaX) > 3
           {
             model.cycle(throttle: true)
@@ -211,18 +217,24 @@ final class NotchPanel: NSPanel {
   }
   /// Decide hover and click-through purely from geometry. Called on every pointer move.
   func track() {
-    guard let model, mounted, panel.isVisible else { return }
+    guard let model, mounted else { return }
     let point = NSEvent.mouseLocation
-    if !model.mode.expanded, NSScreen.screens.count > 1, let s = screen, s != panel.screen,
-      UserDefaults.standard.bool(forKey: "followPointer")
+    if !model.mode.expanded, NSScreen.screens.count > 1, let s = screen,
+      s != panel.screen || !panel.isVisible, UserDefaults.standard.bool(forKey: "followPointer")
     {
       position(model)
+      return
+    }
+    guard panel.isVisible else {
+      resetHover()
       return
     }
     let rect = interactiveRect(model)
     let hit = rect.insetBy(dx: -2, dy: -3).contains(point)
     // Outside the island the canvas is fully click-through, so it never blocks the menu bar.
-    if panel.ignoresMouseEvents == hit { panel.ignoresMouseEvents = !hit }
+    // A drag that started inside (text selection, scroller) keeps the panel until release.
+    let dragging = NSEvent.pressedMouseButtons & 1 != 0 && !panel.ignoresMouseEvents
+    if panel.ignoresMouseEvents == hit && !(dragging && !hit) { panel.ignoresMouseEvents = !hit }
     let enter = rect.insetBy(dx: -4, dy: -4).contains(point)
     let stay = rect.insetBy(dx: -16, dy: -14).contains(point)
     if !inside && enter {
@@ -245,6 +257,15 @@ final class NotchPanel: NSPanel {
         self.watchdog?.cancel()
         model.hoverChange(false)
       }
+    }
+  }
+  private func resetHover() {
+    leaving?.cancel()
+    leaving = nil
+    watchdog?.cancel()
+    if inside {
+      inside = false
+      if model?.mode == .peek { model?.hoverChange(false) }
     }
   }
   /// Pointer events are not always delivered while another app owns the cursor, so poll
@@ -271,6 +292,7 @@ final class NotchPanel: NSPanel {
       && UserDefaults.standard.bool(forKey: "hideFullscreen")
     {
       panel.orderOut(nil)
+      resetHover()
       return
     }
     let canvas = CGRect(
@@ -292,6 +314,11 @@ final class NotchPanel: NSPanel {
       panel.disableScreenUpdatesUntilFlush()
       panel.orderOut(nil)
       panel.orderFrontRegardless()
+      // After a dialog we are the active app; give focus back to whoever had it.
+      if NSApp.isActive, let previous = model.previousApp {
+        previous.activate()
+        model.previousApp = nil
+      }
     }
     track()
   }

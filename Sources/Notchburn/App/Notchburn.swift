@@ -207,16 +207,18 @@ struct Preferences: View {
           Text("Display with the pointer").tag(true)
         }.onChange(of: followPointer) { _, _ in model.surface.position(model) }
         Toggle("Open at login", isOn: $login).onChange(of: login) { _, on in
+          let service = SMAppService.mainApp
+          guard on != (service.status == .enabled) else { return }
           do {
-            if on {
-              try SMAppService.mainApp.register()
-            } else {
-              try SMAppService.mainApp.unregister()
-            }
+            if on { try service.register() } else { try service.unregister() }
           } catch {
             message = "Couldn’t change login item. Move Notchburn to Applications first."
-            login = SMAppService.mainApp.status == .enabled
           }
+          if service.status == .requiresApproval {
+            message = "Allow Notchburn in Login Items to finish."
+            SMAppService.openSystemSettingsLoginItems()
+          }
+          login = service.status == .enabled
         }
       }
     }.formStyle(.grouped).frame(width: 516, height: 640)

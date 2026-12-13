@@ -50,19 +50,30 @@ struct NotchView: View {
       }
     }
     .frame(width: size.width, height: size.height, alignment: .top)
-    .background(shape.fill(Color.black))
+    // Shadows live on the background shape only, so streaming content never re-blurs.
+    .background(
+      shape.fill(Color.black)
+        .shadow(color: .black.opacity(model.expanded ? 0.5 : 0), radius: 22, y: 10)
+    )
     .overlay(
       NotchShape(top: ears, bottom: model.cutout.corner(mode), closed: false).stroke(
         model.drag
           ? Color.ember
-          : model.flash
-            ? Color.ember.opacity(0.85)
-            : .white.opacity(contrast == .increased ? 0.66 : model.expanded ? 0.13 : 0),
-        lineWidth: model.drag || model.flash ? 2 : 1)
+          : .white.opacity(contrast == .increased ? 0.66 : model.expanded ? 0.13 : 0),
+        lineWidth: model.drag ? 2 : 1)
     )
     .clipShape(shape).contentShape(shape)
-    .shadow(color: .black.opacity(model.expanded ? 0.5 : 0), radius: 22, y: 10)
-    .shadow(color: Color.ember.opacity(model.flash ? 0.55 : 0), radius: 16)
+    // The completion glow animates on its own layer so it never repeats other changes.
+    .background(
+      shape.fill(Color.clear)
+        .shadow(color: Color.ember.opacity(model.flash ? 0.6 : 0), radius: 16)
+        .overlay(
+          NotchShape(top: ears, bottom: model.cutout.corner(mode), closed: false)
+            .stroke(Color.ember.opacity(model.flash ? 0.9 : 0), lineWidth: 2)
+        )
+        .animation(reduced ? nil : .easeInOut(duration: 0.5).repeatCount(3), value: model.flash)
+        .allowsHitTesting(false)
+    )
     .dropDestination(for: URL.self) { items, _ in
       guard let first = items.first else { return false }
       model.drag = false
@@ -76,7 +87,8 @@ struct NotchView: View {
     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     .animation(morph, value: size)
     .animation(morph, value: mode)
-    .animation(reduced ? nil : .easeInOut(duration: 0.5).repeatCount(3), value: model.flash)
+    .animation(morph, value: model.ready)
+    .animation(morph, value: model.alert)
     .onChange(of: model.focusID) { _, _ in typing = true }
     .onAppear { if model.expanded { typing = true } }
     .onChange(of: model.mode) { _, mode in
@@ -95,7 +107,7 @@ struct NotchView: View {
   private var compact: some View {
     HStack(spacing: 0) {
       if model.mode == .island {
-        if let alert = model.alert, !model.busy {
+        if let alert = model.alert {
           Button {
             model.dismissAlert()
           } label: {
@@ -107,6 +119,20 @@ struct NotchView: View {
             }.frame(maxWidth: .infinity, maxHeight: .infinity).padding(.horizontal, 8)
               .contentShape(Rectangle())
           }.accessibilityLabel("\(alert). Dismiss")
+        } else if model.ready && model.run == nil {
+          Button {
+            model.show()
+          } label: {
+            HStack(spacing: 7) {
+              Image(
+                systemName: model.notice == "Answer ready"
+                  ? "sparkles" : "exclamationmark.triangle.fill")
+              Text(model.title.nonempty ?? "Answer").lineLimit(1)
+              Spacer(minLength: 4)
+              Text(model.notice == "Answer ready" ? "Ready ↗" : "Error ↗")
+            }.frame(maxWidth: .infinity, maxHeight: .infinity).padding(.horizontal, 8)
+              .contentShape(Rectangle())
+          }.accessibilityLabel("\(model.title). \(model.notice). Open")
         } else if model.busy && model.run == nil {
           HStack(spacing: 7) {
             ProgressView().controlSize(.mini).tint(.ember)

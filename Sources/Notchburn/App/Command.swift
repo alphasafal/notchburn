@@ -41,6 +41,20 @@ struct Run {
       }
       .first
     }
+    // Swift Testing: "Test run with 12 tests failed after 0.1 seconds with 2 issues."
+    func swiftTesting() -> (Int, Int)? {
+      guard
+        let re = try? NSRegularExpression(
+          pattern:
+            #"Test run with ([0-9]{1,8}) tests?(?: in [0-9]+ suites?)? (passed|failed)(?: after [0-9.]+ seconds?)?(?: with ([0-9]{1,8}) issues?)?"#
+        ),
+        let m = re.matches(in: clean, range: NSRange(clean.startIndex..., in: clean)).last,
+        let a = Range(m.range(at: 1), in: clean), let total = Int(clean[a])
+      else { return nil }
+      let issues = Range(m.range(at: 3), in: clean).flatMap { Int(clean[$0]) }
+      let failedRun = Range(m.range(at: 2), in: clean).map { clean[$0] == "failed" } ?? false
+      return (total, failedRun ? max(1, min(total, issues ?? 1)) : 0)
+    }
     // XCTest: "Executed 12 tests, with 1 failure"
     func xctest() -> (Int, Int)? {
       guard
@@ -57,8 +71,13 @@ struct Run {
         $0.localizedCaseInsensitiveContains("fail") || $0.localizedCaseInsensitiveContains("error")
           || $0.contains("✕")
       }.suffix(8))
-    if let (total, failed) = xctest() {
-      ui.append("TestRun(\(total),\(total - min(total, failed)),\(failed),\(literal(errors)))")
+    // `swift test` prints an XCTest line ("Executed 0 tests") and a Swift Testing line;
+    // add both so mixed packages report every test.
+    let runs = [xctest(), swiftTesting()].compactMap { $0 }.filter { $0.0 > 0 }
+    if !runs.isEmpty {
+      let total = runs.map(\.0).reduce(0, +)
+      let failed = min(total, runs.map(\.1).reduce(0, +))
+      ui.append("TestRun(\(total),\(total - failed),\(failed),\(literal(errors)))")
     } else if name.contains("test") || count("passed") != nil {
       let passed = count("passed") ?? count("passing") ?? count("pass")
       let failed = count("failed") ?? count("failing") ?? count("fail")
@@ -70,10 +89,11 @@ struct Run {
         ui.append("Text(\"Test counts unavailable\")")
       }
     }
-    // file:line locations, but not URLs or host:port pairs such as 192.168.1.5:5173.
+    // file:line locations (relative, ./ or absolute), but not URLs or host:port pairs such as
+    // 192.168.1.5:5173. A match may not start in the middle of a word, number or path.
     let re = try? NSRegularExpression(
       pattern:
-        #"(?<![:/\w])((?:[A-Za-z0-9_@.-]+/)*[A-Za-z0-9_@-][A-Za-z0-9_@.-]*\.[A-Za-z][A-Za-z0-9]{0,9}):([0-9]{1,7})\b"#
+        #"(?<![\w./@:-])((?:/|\./)?(?:[A-Za-z0-9_@.-]+/)*[A-Za-z0-9_@-][A-Za-z0-9_@.-]*\.[A-Za-z][A-Za-z0-9]{0,9}):([0-9]{1,7})\b"#
     )
     var seen = Set<String>()
     for line in lines where seen.count < 8 {
@@ -113,7 +133,7 @@ extension Store {
       pulse()
       alertTimer?.cancel()
       alertTimer = Task { [weak self] in
-        try? await Task.sleep(for: .seconds(12))
+        try? await Task.sleep(for: .seconds(15))
         guard let self, !Task.isCancelled, self.alert == text else { return }
         self.dismissAlert()
       }

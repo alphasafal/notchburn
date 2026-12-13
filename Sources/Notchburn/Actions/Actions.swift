@@ -31,6 +31,9 @@ extension Store {
   func modal<T>(_ body: () -> T) -> T {
     let level = surface.panel.level
     surface.panel.level = .floating
+    if let front = NSWorkspace.shared.frontmostApplication, front != .current {
+      previousApp = front
+    }
     NSApp.activate(ignoringOtherApps: true)
     defer { surface.panel.level = level }
     return body()
@@ -38,12 +41,15 @@ extension Store {
   /// Copies text, showing what was copied. Multi-line or shell-like text from a live model
   /// is previewed first, so a friendly label cannot hide a pasted command.
   func copy(_ text: String, untrusted: Bool = false) {
+    // Drop C0/C1 controls and bidi overrides; keep newlines, tabs and joiners (emoji, Indic).
     let clean = String(
-      text.unicodeScalars.filter {
-        $0 == "\n" || $0 == "\t" || !CharacterSet.controlCharacters.contains($0)
-      }
-    )
-    .trimmingCharacters(in: .whitespacesAndNewlines)
+      String.UnicodeScalarView(
+        text.unicodeScalars.filter { s in
+          if s == "\n" || s == "\t" { return true }
+          if s.properties.generalCategory == .control { return false }
+          return !(0x202A...0x202E).contains(s.value) && !(0x2066...0x2069).contains(s.value)
+        })
+    ).trimmingCharacters(in: .whitespacesAndNewlines)
     let preview = clean.count > 64 ? clean.prefix(64) + "…" : clean[...]
     let risky =
       clean.contains("\n")
@@ -192,7 +198,7 @@ extension Store {
       notice =
         onPath || folder == system
         ? "Installed nb. Try: nb npm test"
-        : "Installed nb in ~/.local/bin. Add it to your PATH: export PATH=\"$HOME/.local/bin:$PATH\""
+        : "Installed nb in ~/.local/bin. If your shell can’t find it, add that folder to your PATH."
     } catch {
       notice = "Couldn’t create the link: \(error.localizedDescription)"
     }

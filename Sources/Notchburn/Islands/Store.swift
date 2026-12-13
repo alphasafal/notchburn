@@ -52,6 +52,9 @@ struct Turn {
   var paused: Double? = nil { didSet { if paused != oldValue { scheduleAlarm() } } }
   /// Briefly true when a timer completes; the island glows and chimes.
   var flash = false
+  @ObservationIgnored var flashID = UUID()
+  /// An answer finished (or failed) while collapsed and has not been opened yet.
+  var ready = false
   @ObservationIgnored var alarm: Task<Void, Never>?
   var duration: Double? = nil
   var original: Double? = nil
@@ -79,6 +82,8 @@ struct Turn {
   /// A short message pushed by `nb --notify`, e.g. from an AI agent hook.
   var alert: String?
   @ObservationIgnored var alertTimer: Task<Void, Never>?
+  /// The app that was in front before a dialog activated us, to hand focus back afterwards.
+  @ObservationIgnored var previousApp: NSRunningApplication?
   var pendingStatus = "?"
   var snapshot: Pin {
     Pin(
@@ -115,6 +120,7 @@ struct Turn {
   }
   func show(focus: Bool = true) {
     hover?.cancel()
+    ready = false
     if !expanded { mode = program.isEmpty ? .prompt : .answer }
     surface.position(self, focus: focus)
   }
@@ -209,10 +215,12 @@ struct Turn {
   /// Glow the island briefly and tap the trackpad, to draw the eye without stealing focus.
   func pulse() {
     NSHapticFeedbackManager.defaultPerformer.perform(.levelChange, performanceTime: .now)
+    let id = UUID()
+    flashID = id
     flash = true
     Task { [weak self] in
       try? await Task.sleep(for: .milliseconds(1600))
-      self?.flash = false
+      if self?.flashID == id { self?.flash = false }
     }
   }
   func remainingText(_ date: Date, at now: Date) -> String {
@@ -267,7 +275,8 @@ struct Turn {
     savePins()
   }
   func cycle(throttle: Bool = false) {
-    guard !pins.isEmpty else {
+    // Never switch pins under a streaming or unopened answer: it would be lost or mixed in.
+    guard !pins.isEmpty, !busy, !ready else {
       show()
       return
     }
@@ -419,6 +428,10 @@ struct Turn {
           flushDelta()
           busy = false
           notice = error.localizedDescription
+          if !expanded {
+            ready = true
+            pulse()
+          }
         }
       }
     }
@@ -435,6 +448,7 @@ struct Turn {
     revealing = nil
     if !expanded {
       notice = "Answer ready"
+      ready = true
       pulse()
     }
   }

@@ -52,12 +52,18 @@ enum Examples {
   }
   static func match(_ question: String) -> String? {
     let q = question.lowercased()
-    if let seconds = duration(q),
-      q.contains("timer") || q.contains("focus") || q.contains("min")
-        || q.contains("sec") || q.contains("hour") || q.hasSuffix("m") || q.hasSuffix("s")
-    {
-      let label = q.contains("focus") ? "Focus" : q.contains("break") ? "Break" : "Timer"
+    let words = ["timer", "focus", "pomodoro", "countdown", "break", "remind"]
+    let timerWords = words.contains { q.contains($0) }
+    // "25 min", "90 seconds": the whole question is just a duration.
+    let onlyDuration =
+      q.trimmingCharacters(in: .whitespaces).range(
+        of: #"^(?:\d+(?:\.\d+)?\s*[a-z]+\s*)+$"#, options: .regularExpression) != nil
+    let label = q.contains("focus") ? "Focus" : q.contains("break") ? "Break" : "Timer"
+    if let seconds = duration(q), timerWords || onlyDuration {
       return timer(max(1, seconds), label: label)
+    }
+    if timerWords, let n = q.split(whereSeparator: { !$0.isNumber }).first.flatMap({ Int($0) }) {
+      return timer(min(86400, max(1, n * 60)), label: label)  // "focus for 45" means minutes
     }
     if q.contains("bill") || q.contains("split") { return program(1) }
     if q.contains("sales") || q.contains("chart") { return program(2) }

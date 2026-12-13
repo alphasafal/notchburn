@@ -191,6 +191,29 @@ import SwiftUI
       shape.outer(.answer, body: 200).width == 520 + 2 * shape.ears(.answer)
         && shape.outer(.idle, body: 0).width == 180
         && shape.outer(.answer, body: 2000).height <= Cutout.canvas.height, "Island fits canvas")
+    // Review regressions
+    var swiftc = Run(id: UUID(), name: "swift build", directory: root)
+    swiftc.log =
+      "/Users/me/my-app/Sources/App/main.swift:12:5: error: boom\nat run (./src/x.test.js:5:1)\nhttp://host:5173/"
+    let swiftcUI = swiftc.result("1")
+    try check(
+      swiftcUI.contains("@OpenInEditor(\"/Users/me/my-app/Sources/App/main.swift\",12)")
+        && swiftcUI.contains("@OpenInEditor(\"./src/x.test.js\",5)")
+        && !swiftcUI.contains("\"app/Sources") && !swiftcUI.contains("5173"), "Absolute file links")
+    var mixed = Run(id: UUID(), name: "swift test", directory: root)
+    mixed.log =
+      "Executed 0 tests, with 0 failures (0 unexpected) in 0.0 seconds\n✘ Test run with 12 tests in 3 suites failed after 0.2 seconds with 2 issues."
+    try check(mixed.result("1").contains("TestRun(12,10,2,"), "Swift Testing summary")
+    try check(
+      Examples.match("plan dinner in 30 min")?.contains("Toit") == true
+        && Examples.match("focus for 45")?.contains("Countdown") == true
+        && Examples.match("25 min")?.contains("Countdown") == true, "Timer wording")
+    try check(
+      Extract.parse("name, \"Smith, John\", 30", separator: ",").first?.count == 3,
+      "Quoted field after a space")
+    let mrp = Extract(
+      name: "r", kind: "PDF", text: "Total MRP: 1,500.00\nTotal: 1,340.00\nTotal Paid 2,000")
+    try check(mrp.total == 1340, "Total ignores MRP and paid")
     // End-to-end bridge: a burst of coloured, multi-byte output must arrive intact and in order.
     final class Inbox: @unchecked Sendable {
       let lock = NSLock()

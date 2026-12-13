@@ -109,8 +109,10 @@ struct Extract: Sendable {
     var current = cursor.next()
     while let c = current {
       current = cursor.next()
-      if c == "\"" && (quoted || field.isEmpty) {
-        // Quotes only open a quoted field at its start; `55" TV` stays literal.
+      if c == "\"" && (quoted || field.allSatisfy({ $0 == " " || $0 == "\t" })) {
+        // Quotes only open a quoted field at its start (after optional blanks);
+        // `55" TV` stays literal.
+        if !quoted { field = "" }
         if quoted && current == "\"" {
           field.append(c)
           current = cursor.next()
@@ -141,20 +143,26 @@ struct Extract: Sendable {
     let labels: [(String, Int)] = [
       (#"grand\s+total|amount\s+(?:due|payable)|net\s+payable|total\s+due|balance\s+due"#, 3),
       (#"total\s+amount|total\s+payable|bill\s+total"#, 2),
-      (#"total(?!\s*(?:tax|gst|vat|items?|qty|quantity|savings?|discount))"#, 1),
+      (
+        #"total(?!\s*(?:tax|gst|vat|items?|qty|quantity|savings?|discount|mrp|tendered|paid|cash|card|change|before))"#,
+        1
+      ),
     ]
     var best: (rank: Int, value: Double)?
     for (label, rank) in labels {
       guard
         let re = try? NSRegularExpression(
+          // The amount sits on the label's line, or alone (with a currency) on the next one.
           pattern: #"(?i)\b(?:"# + label
-            + #")\b[^\d\n]{0,24}\n?[^\d\n]{0,8}([0-9][0-9.,]*[0-9]|[0-9])"#)
+            + #")\b(?:[^\d\n]{0,24}|[^\d\n]{0,24}\n[ \t]*(?:₹|rs\.?|inr|\$|€|£)?[ \t]*)([0-9][0-9.,]*[0-9]|[0-9])"#
+        )
       else { continue }
       for m in re.matches(in: text, range: NSRange(text.startIndex..., in: text)) {
         guard let r = Range(m.range(at: 1), in: text), let value = Self.number(String(text[r])),
           value > 0
         else { continue }
-        if best == nil || rank > best!.rank || (rank == best!.rank && value > best!.value) {
+        // Higher-ranked labels win; among equals, the last one (receipts end with the total).
+        if best == nil || rank >= best!.rank {
           best = (rank, value)
         }
       }

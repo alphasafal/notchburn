@@ -25,17 +25,27 @@ if name == "--help" || name == "-h" {
     """)
   exit(0)
 }
+/// Reads a short message out of an agent hook payload (Claude Code on stdin, Codex as argv).
+func hookMessage(_ data: Data) -> String? {
+  guard let hook = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+    return nil
+  }
+  let event = hook["hook_event_name"] as? String ?? hook["type"] as? String ?? ""
+  if let message = hook["message"] as? String ?? hook["last-assistant-message"] as? String {
+    return message
+  }
+  if event == "Stop" || event == "agent-turn-complete" { return "Agent finished" }
+  return event.isEmpty ? "" : event
+}
 if name == "--notify" {
   var text = arguments.dropFirst().joined(separator: " ")
+  if text.hasPrefix("{"), let message = hookMessage(Data(text.utf8)) { text = message }
   if text.isEmpty, isatty(STDIN_FILENO) == 0 {
-    let input = FileHandle.standardInput.readData(ofLength: 65536)
-    if let hook = try? JSONSerialization.jsonObject(with: input) as? [String: Any] {
-      let event = hook["hook_event_name"] as? String ?? ""
-      text =
-        (hook["message"] as? String)
-        ?? (event == "Stop" ? "Agent finished" : event.isEmpty ? "" : event)
-    } else {
-      text = String(decoding: input, as: UTF8.self)
+    // Never hang a hook: only read stdin if data (or EOF) arrives within half a second.
+    var ready = pollfd(fd: STDIN_FILENO, events: Int16(POLLIN), revents: 0)
+    if poll(&ready, 1, 500) > 0 {
+      let input = FileHandle.standardInput.readData(ofLength: 65536)
+      text = hookMessage(input) ?? String(decoding: input, as: UTF8.self)
     }
   }
   text = text.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -71,14 +81,17 @@ do { try task.run() } catch {
   FileHandle.standardError.write(Data("nb: unable to launch \(name)\n".utf8))
   exit(127)
 }
-// Like `time` and `env`: let the child decide how to handle Ctrl-C, and forward termination
-// signals, so we always outlive it long enough to send the final "end" packet.
+// Foundation starts the child in its own process group, so the terminal's Ctrl-C reaches
+// only us. Forward every interrupt to the child's group and keep running until it exits,
+// so the final "end" packet is always sent.
 var handlers: [DispatchSourceSignal] = []
-for sig in [SIGINT, SIGQUIT] { signal(sig, SIG_IGN) }
-for sig in [SIGTERM, SIGHUP] {
+for sig in [SIGINT, SIGQUIT, SIGTERM, SIGHUP] {
   signal(sig, SIG_IGN)
   let source = DispatchSource.makeSignalSource(signal: sig, queue: .main)
-  source.setEventHandler { kill(task.processIdentifier, sig) }
+  source.setEventHandler {
+    let pid = task.processIdentifier
+    if kill(-pid, sig) != 0 { kill(pid, sig) }
+  }
   source.resume()
   handlers.append(source)
 }
