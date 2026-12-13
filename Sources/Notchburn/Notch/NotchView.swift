@@ -128,36 +128,37 @@ struct NotchView: View {
             }.frame(maxWidth: .infinity, maxHeight: .infinity).padding(.horizontal, 8)
               .contentShape(Rectangle())
           }.accessibilityLabel("\(alert). Dismiss")
-        } else if let run = model.agent, model.run == nil, !model.busy {
-          // Live Activity for an AI agent turn, fed by `nb --activity` hooks.
+        } else if let run = model.agent, run.finished == nil, model.run == nil, !model.busy {
+          // Live Activity for an AI agent turn, fed by `nb --activity` hooks. On notched Macs
+          // the text stays on the left of the camera and the counter on the right.
+          let notched = model.cutout.height != 23
           Button {
-            if run.finished != nil { model.openReceipt() } else { model.show() }
+            model.show()
           } label: {
             HStack(spacing: 7) {
-              Image(systemName: run.icon)
-                .foregroundStyle(run.finished != nil ? Color.green : Color.ember)
-                .contentTransition(.symbolEffect(.replace))
-                .symbolEffect(.pulse, isActive: run.finished == nil && !reduced)
-              Text(run.current).lineLimit(1).truncationMode(.middle)
-                .contentTransition(.opacity)
+              HStack(spacing: 6) {
+                Image(systemName: run.icon).foregroundStyle(Color.ember)
+                  .contentTransition(.symbolEffect(.replace))
+                  .symbolEffect(.pulse, isActive: !reduced)
+                Text(run.current).lineLimit(1).truncationMode(.tail)
+                  .contentTransition(.opacity)
+              }.frame(maxWidth: notched ? 120 : .infinity, alignment: .leading)
               Spacer(minLength: 6)
               TimelineView(.periodic(from: .now, by: 1)) { t in
+                let idle = run.idle(at: t.date)
                 Text(
-                  run.finished != nil
-                    ? "Receipt ↗"
-                    : "\(run.steps) · \(AgentRun.format(t.date.timeIntervalSince(run.started)))"
+                  idle
+                    ? "Idle · \(run.steps) steps"
+                    : "\(run.steps) steps · \(AgentRun.format(t.date.timeIntervalSince(run.started)))"
                 )
-                .monospacedDigit().lineLimit(1)
-              }
+                .monospacedDigit().lineLimit(1).minimumScaleFactor(0.8)
+              }.frame(width: notched ? 108 : nil, alignment: .trailing)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity).padding(.horizontal, 8)
             .contentShape(Rectangle())
           }
           .animation(reduced ? nil : .smooth(duration: 0.25), value: run.current)
-          .accessibilityLabel(
-            run.finished != nil
-              ? "\(run.agent) finished, \(run.steps) steps. Open receipt"
-              : "\(run.agent): \(run.current)")
+          .accessibilityLabel("\(run.agent): \(run.current), \(run.steps) steps")
         } else if model.ready && model.run == nil {
           Button {
             model.show()
@@ -200,6 +201,23 @@ struct NotchView: View {
               width: 100, height: model.cutout.height + 6
             ).contentShape(Rectangle())
           }
+        } else if let run = model.agent, run.finished != nil, model.run == nil {
+          Button {
+            model.openReceipt()
+          } label: {
+            HStack(spacing: 7) {
+              HStack(spacing: 6) {
+                Image(systemName: "checkmark.circle.fill").foregroundStyle(Color.green)
+                Text("\(run.agent) done").lineLimit(1)
+              }.frame(maxWidth: model.cutout.height != 23 ? 120 : .infinity, alignment: .leading)
+              Spacer(minLength: 6)
+              Text("Receipt ↗").frame(
+                width: model.cutout.height != 23 ? 100 : nil, alignment: .trailing)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity).padding(.horizontal, 8)
+            .contentShape(Rectangle())
+          }
+          .accessibilityLabel("\(run.agent) finished, \(run.steps) steps. Open receipt")
         } else if let run = model.run {
           Text(run.name).lineLimit(1).frame(width: 104)
           Spacer()

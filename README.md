@@ -112,6 +112,7 @@ Ratings are made on your Mac by fixed rules, instantly and privately, with no AI
     ],
     "UserPromptSubmit": [{ "hooks": [{ "type": "command", "command": "nb --activity" }] }],
     "PreToolUse": [{ "matcher": "*", "hooks": [{ "type": "command", "command": "nb --activity" }] }],
+    "PostToolUse": [{ "matcher": "*", "hooks": [{ "type": "command", "command": "nb --activity" }] }],
     "Stop": [{ "hooks": [{ "type": "command", "command": "nb --activity" }] }]
   }
 }
@@ -119,7 +120,7 @@ Ratings are made on your Mac by fixed rules, instantly and privately, with no AI
 
 ### Live Activity and receipts
 
-With the `nb --activity` hooks, the island shows what Claude is doing right now, like a Dynamic Island Live Activity: *✏️ Editing Store.swift · 14 steps · 2m 31s*. When the turn ends, it glows and chimes. Click it for the **receipt**: an OpenUI-rendered card with time taken, steps, files changed (click to open in your editor), commands run, what you approved, and any dangerous commands Notchburn stopped. **Share card** copies a branded image of the turn to paste into X or LinkedIn. `nb --activity` never prints anything and never sends file contents, so it can't change a decision or slow Claude down.
+With the `nb --activity` hooks, the island shows what Claude is doing right now, like a Dynamic Island Live Activity: *✏️ Editing Store.swift · 14 steps · 2m 31s*. When the turn ends, it glows and chimes. Click it for the **receipt**: an OpenUI-rendered card with time taken, steps, files changed (click to open in your editor), commands run, what you approved, and any dangerous commands Notchburn stopped. **Share card** copies a branded image of the turn to paste into X or LinkedIn. `nb --activity` adds about 8 ms per tool call, never prints anything (so it can't change a decision), and never sends file contents. Commands are cut to their first line, and secrets it recognizes (tokens, keys, passwords) are masked as •••. Each Claude Code session gets its own Live Activity, and the receipt counts only tool calls that actually finished.
 
 - **Safe by design.** Only a single, real mouse click can approve. Keystrokes never reach the island. Each card waits 0.7 s after it reaches the front, so a click aimed at the previous one can't land on Allow. You see the exact command, not the agent's description of it. Hidden characters are shown, and anything cut or disguised can only be denied or sent to the terminal.
 - **Always allow is narrow.** It only saves Claude Code's own suggestion for a specific rule like `Bash(npm test)`. It never saves a whole tool, a permission-mode change or new directories.

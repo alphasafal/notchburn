@@ -7,7 +7,7 @@ All notable changes to Notchburn are documented here. The format follows
 ## [Unreleased]
 
 ### Added
-- **Agent Live Activity.** `nb --activity` hooks (UserPromptSubmit, PreToolUse, Stop) show what Claude is doing in the island, with a step count and timer.
+- **Agent Live Activity.** `nb --activity` hooks (UserPromptSubmit, PreToolUse, PostToolUse, Stop) show what Claude is doing in the island, with a step count and timer. Each session is tracked on its own, and interrupted turns go idle. The hook adds about 8 ms per call and masks secrets it recognizes.
 - **Agent receipt.** When a turn ends, an OpenUI-rendered card shows time, steps, files changed (open in your editor), commands, approvals and dangerous commands stopped. It can be pinned or copied.
 - **Share card.** Copies a branded image of the turn for posting.
 

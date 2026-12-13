@@ -83,6 +83,9 @@ struct Turn {
   var alert: String?
   /// The agent turn currently reported by `nb --activity` hooks, shown as a Live Activity.
   var agent: AgentRun?
+  /// Runs by Claude Code session; `agent` is the one the island shows.
+  @ObservationIgnored var agentRuns: [String: AgentRun] = [:]
+  @ObservationIgnored var agentExpiry: Task<Void, Never>?
   /// The last finished turn, for the share card.
   @ObservationIgnored var lastReceipt: AgentRun?
   /// Pending agent permission requests, oldest first.

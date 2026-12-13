@@ -317,7 +317,7 @@ import SwiftUI
     turn.approved = 2
     turn.finished = date.addingTimeInterval(134)
     try check(
-      turn.steps == 4 && turn.files.count == 1 && turn.files[0].edits == 2
+      turn.steps == 4 && turn.files.count == 1 && turn.tally.edits[turn.files[0]] == 2
         && turn.commands.count == 1
         && turn.current.hasPrefix("Running npm test") && turn.elapsed == "2m 14s", "Agent activity")
     let receiptParse = library.parse(LangText(turn.receipt))
@@ -346,6 +346,54 @@ import SwiftUI
     live.openReceipt()
     try check(
       live.agent == nil && live.cwd == folder && live.title.contains("receipt"), "Receipt opens")
+    // Two sessions at once keep separate runs; one session's Stop doesn't finish the other.
+    let pair = NotchStore()
+    pair.receiveActivity(activity(["event": "UserPromptSubmit", "session": "A"]))
+    pair.receiveActivity(
+      activity([
+        "event": "PreToolUse", "session": "A", "tool": "Bash", "input": ["command": "swift test"],
+      ]))
+    pair.receiveActivity(activity(["event": "UserPromptSubmit", "session": "B"]))
+    pair.receiveActivity(
+      activity([
+        "event": "PreToolUse", "session": "B", "tool": "Read", "input": ["file_path": "/p/x"],
+      ]))
+    pair.receiveActivity(activity(["event": "Stop", "session": "B"]))
+    try check(
+      pair.agentRuns["A"]?.steps == 1 && pair.agentRuns["A"]?.finished == nil
+        && pair.agentRuns["B"]?.finished != nil && pair.agent?.session == "A",
+      "Sessions stay separate")
+    // Finished calls (PostToolUse) are what the receipt counts when that hook is set up.
+    var counted = AgentRun(
+      session: "c", agent: "Claude Code", cwd: nil, started: date, lastEvent: date)
+    counted.apply(event: "PreToolUse", tool: "Bash", input: ["command": "rm -rf build"], now: date)
+    counted.apply(event: "PreToolUse", tool: "Bash", input: ["command": "swift test"], now: date)
+    counted.apply(event: "PostToolUse", tool: "Bash", input: ["command": "swift test"], now: date)
+    try check(
+      counted.commands == ["swift test"] && counted.steps == 1, "Receipt counts finished calls")
+    // A denied call is dropped from the attempted tally.
+    let denyStore = NotchStore()
+    denyStore.receiveActivity(
+      activity([
+        "event": "PreToolUse", "session": "d", "tool": "Bash", "input": ["command": "rm -rf ~"],
+      ]))
+    if let card = Approval.parse(
+      Packet(
+        token: "t", id: UUID(), type: "ask",
+        body: #"{"tool":"Bash","summary":"rm -rf ~","command":"rm -rf ~","session":"d"}"#))
+    {
+      denyStore.recordDecision(card, .deny)
+    }
+    try check(
+      denyStore.agentRuns["d"]?.commands.isEmpty == true
+        && denyStore.agentRuns["d"]?.dangerStopped.count == 1,
+      "Denied command not listed as run")
+    try check(
+      turn.summary.contains("- values.csv") && !turn.summary.contains(folder.path),
+      "Summary hides full paths")
+    try check(
+      turn.receipt.contains(#"@ShareCard("#) && turn.receipt.contains(#"\"steps\":\"4\""#),
+      "Share card carries its turn")
     // nb --activity forwards only short, named fields and never prints.
     if fm.isExecutableFile(
       atPath: URL(fileURLWithPath: #filePath).deletingLastPathComponent()
@@ -373,7 +421,7 @@ import SwiftUI
         try? task.run()
         input.fileHandleForWriting.write(
           Data(
-            #"{"hook_event_name":"PreToolUse","session_id":"x","tool_name":"Write","tool_input":{"file_path":"/p/a.txt","content":"TOP SECRET CONTENT"}}"#
+            #"{"hook_event_name":"PreToolUse","session_id":"x","tool_name":"Write","tool_input":{"file_path":"/p/a.txt","content":"TOP SECRET CONTENT","command":"curl -H 'Authorization: Bearer abc123' https://x.dev/?token=sk-ABCDEFGHIJKLMNOP && cat <<EOF > .env\nSECRET=1\nEOF"}}"#
               .utf8))
         try? input.fileHandleForWriting.close()
         task.waitUntilExit()
@@ -382,8 +430,10 @@ import SwiftUI
       for _ in 0..<20 where seen.all.isEmpty { try await Task.sleep(for: .milliseconds(50)) }
       let body = seen.all.first?.body ?? ""
       try check(
-        printed.isEmpty && body.contains("/p/a.txt") && !body.contains("TOP SECRET"),
-        "nb --activity is silent and sends no file contents")
+        printed.isEmpty && body.contains("/p/a.txt") && !body.contains("TOP SECRET")
+          && !body.contains("abc123") && !body.contains("sk-ABCDEFGHIJKLMNOP")
+          && !body.contains("SECRET=1"),
+        "nb --activity is silent, sends no contents and masks secrets: \(body)")
       withExtendedLifetime(activityListener) {}
     }
     withExtendedLifetime(listener) {}
