@@ -191,6 +191,39 @@ import SwiftUI
       shape.outer(.answer, body: 200).width == 520 + 2 * shape.ears(.answer)
         && shape.outer(.idle, body: 0).width == 180
         && shape.outer(.answer, body: 2000).height <= Cutout.canvas.height, "Island fits canvas")
+    // End-to-end bridge: a burst of coloured, multi-byte output must arrive intact and in order.
+    final class Inbox: @unchecked Sendable {
+      let lock = NSLock()
+      var packets: [Packet] = []
+      func add(_ p: Packet) { lock.withLock { packets.append(p) } }
+      var all: [Packet] { lock.withLock { packets } }
+    }
+    let inbox = Inbox()
+    let bridgeFolder = root.appendingPathComponent("bridge", isDirectory: true)
+    let listener = try Listener(folder: bridgeFolder) { inbox.add($0) }
+    var busyRejected = false
+    do { _ = try Listener(folder: bridgeFolder) { _ in } } catch BridgeError.busy {
+      busyRejected = true
+    }
+    try check(busyRejected, "Single bridge owner")
+    guard let sender = Sender(folder: bridgeFolder) else { throw Problem("No sender") }
+    let output = (0..<400).map {
+      "\u{1b}[31m✕ test \($0) — naïve café /path/to/file.ts:\($0)\u{1b}[0m\n"
+    }
+    .joined()
+    sender.publish("start", "npm test", directory: "/tmp")
+    sender.publishOutput(output)
+    sender.publish("end", "1")
+    sender.publish("notify", "Agent finished")
+    for _ in 0..<50 where inbox.all.last?.type != "notify" {
+      try await Task.sleep(for: .milliseconds(40))
+    }
+    let got = inbox.all
+    try check(
+      got.first?.type == "start" && got.filter { $0.type == "chunk" }.map(\.body).joined() == output
+        && got.contains { $0.type == "end" && $0.body == "1" } && got.last?.type == "notify",
+      "Bridge delivers every packet (\(got.count))")
+    withExtendedLifetime(listener) {}
     print("Passed", count, "checks")
   }
   static func render() async throws {

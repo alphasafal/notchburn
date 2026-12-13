@@ -95,7 +95,19 @@ struct NotchView: View {
   private var compact: some View {
     HStack(spacing: 0) {
       if model.mode == .island {
-        if model.busy && model.run == nil {
+        if let alert = model.alert, !model.busy {
+          Button {
+            model.dismissAlert()
+          } label: {
+            HStack(spacing: 7) {
+              Image(systemName: "sparkles").symbolEffect(.pulse, isActive: !reduced)
+              Text(alert).lineLimit(1).truncationMode(.tail)
+              Spacer(minLength: 4)
+              Image(systemName: "xmark").font(.system(size: 10, weight: .bold)).opacity(0.7)
+            }.frame(maxWidth: .infinity, maxHeight: .infinity).padding(.horizontal, 8)
+              .contentShape(Rectangle())
+          }.accessibilityLabel("\(alert). Dismiss")
+        } else if model.busy && model.run == nil {
           HStack(spacing: 7) {
             ProgressView().controlSize(.mini).tint(.ember)
             Text(model.title.nonempty ?? "Thinking").lineLimit(1)

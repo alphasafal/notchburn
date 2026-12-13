@@ -105,6 +105,18 @@ extension Store {
       guard let dir = p.directory, dir.hasPrefix("/") else { return }
       run = Run(id: p.id, name: p.body, directory: URL(fileURLWithPath: dir))
       if !expanded { mode = .island }
+    case "notify":
+      let text = String(p.body.prefix(140))
+      alert = text
+      notice = text
+      if !expanded { mode = .island }
+      pulse()
+      alertTimer?.cancel()
+      alertTimer = Task { [weak self] in
+        try? await Task.sleep(for: .seconds(12))
+        guard let self, !Task.isCancelled, self.alert == text else { return }
+        self.dismissAlert()
+      }
     case "chunk":
       guard var r = run, r.id == p.id else { return }
       r.log = String((r.log + p.body).suffix(40000))

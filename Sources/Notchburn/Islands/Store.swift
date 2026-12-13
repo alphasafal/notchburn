@@ -76,6 +76,9 @@ struct Turn {
   @ObservationIgnored var pendingDelta = ""
   @ObservationIgnored var lastFlush = ContinuousClock.now
   var cliPending: Run?
+  /// A short message pushed by `nb --notify`, e.g. from an AI agent hook.
+  var alert: String?
+  @ObservationIgnored var alertTimer: Task<Void, Never>?
   var pendingStatus = "?"
   var snapshot: Pin {
     Pin(
@@ -120,6 +123,8 @@ struct Turn {
     hover?.cancel()
     if inside && mode == .idle {
       mode = .peek
+      // "Click to open" mode: hovering only previews; a click or the shortcut opens the panel.
+      guard UserDefaults.standard.bool(forKey: "hoverOpens") else { return }
       NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
       hover = Task {
         try? await Task.sleep(for: .milliseconds(320))
@@ -160,7 +165,14 @@ struct Turn {
       remember()
       restore(pin)
     }
-    mode = .rest(!pins.isEmpty || run != nil || cliPending != nil)
+    mode = .rest(!pins.isEmpty || run != nil || cliPending != nil || alert != nil)
+  }
+  func dismissAlert() {
+    alert = nil
+    alertTimer?.cancel()
+    if mode == .island && !busy {
+      mode = .rest(!pins.isEmpty || run != nil || cliPending != nil)
+    }
   }
   func recordTimer(_ seconds: Double, _ label: String) {
     guard seconds > 0, seconds < 32_503_680_000, !busy || seconds >= 1_000_000_000 else { return }

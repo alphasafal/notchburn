@@ -17,7 +17,35 @@ if name == "--help" || name == "-h" {
       nb swift build
 
     Output, errors and the exit status are passed through unchanged.
+
+    Usage: nb --notify [message]
+      Make the island glow with a message. Without a message, reads a JSON hook
+      payload from stdin (Claude Code, Codex and similar agents), for example:
+      "Stop": [{"hooks": [{"type": "command", "command": "nb --notify"}]}]
     """)
+  exit(0)
+}
+if name == "--notify" {
+  var text = arguments.dropFirst().joined(separator: " ")
+  if text.isEmpty, isatty(STDIN_FILENO) == 0 {
+    let input = FileHandle.standardInput.readData(ofLength: 65536)
+    if let hook = try? JSONSerialization.jsonObject(with: input) as? [String: Any] {
+      let event = hook["hook_event_name"] as? String ?? ""
+      text =
+        (hook["message"] as? String)
+        ?? (event == "Stop" ? "Agent finished" : event.isEmpty ? "" : event)
+    } else {
+      text = String(decoding: input, as: UTF8.self)
+    }
+  }
+  text = text.trimmingCharacters(in: .whitespacesAndNewlines)
+  guard !text.isEmpty else {
+    if isatty(STDIN_FILENO) == 0 { exit(0) }  // empty hook payload: nothing to show
+    FileHandle.standardError.write(Data("nb: nothing to notify\n".utf8))
+    exit(64)
+  }
+  // Hooks must never fail the agent: exit 0 even if Notchburn is not running.
+  Sender()?.publish("notify", String(text.prefix(280)))
   exit(0)
 }
 // Writing to a closed pipe (e.g. `nb cmd | head`) must not kill us before we report the end.

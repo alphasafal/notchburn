@@ -22,7 +22,7 @@ import SwiftUI
   private var settings: NSWindow?
   let model = Store.shared
   func applicationDidFinishLaunching(_ notification: Notification) {
-    UserDefaults.standard.register(defaults: ["hideFullscreen": true])
+    UserDefaults.standard.register(defaults: ["hideFullscreen": true, "hoverOpens": true])
     NSApp.mainMenu = Menu.editing()
     item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
     item.button?.image = NSImage(
@@ -126,6 +126,7 @@ struct Preferences: View {
   @AppStorage("editor") var editor = "vscode"
   @AppStorage("hideFullscreen") var hideFullscreen = true
   @AppStorage("followPointer") var followPointer = false
+  @AppStorage("hoverOpens") var hoverOpens = true
   @State private var login = SMAppService.mainApp.status == .enabled
   private var preset: String {
     switch endpoint {
@@ -198,6 +199,8 @@ struct Preferences: View {
           Text("Cursor").tag("cursor")
           Text("Xcode").tag("xcode")
         }
+        Toggle("Open when hovering the notch", isOn: $hoverOpens)
+          .help("Turn off to open only with a click or the shortcut")
         Toggle("Hide when the menu bar and Dock are hidden", isOn: $hideFullscreen)
         Picker("Show island on", selection: $followPointer) {
           Text("Display with the notch").tag(false)
