@@ -85,33 +85,64 @@ if name == "--ask" {
   func field(_ keys: String...) -> String? {
     keys.lazy.compactMap { input[$0] as? String }.first { !$0.isEmpty }
   }
-  let summary: String
-  switch tool {
-  case "Bash": summary = field("command") ?? "Run a shell command"
-  case "Edit", "MultiEdit", "Write", "Read", "NotebookEdit":
-    summary = field("file_path", "notebook_path") ?? tool
-  case "WebFetch": summary = field("url") ?? "Fetch a web page"
-  case "WebSearch": summary = field("query") ?? "Search the web"
-  default:
-    summary =
-      field("description", "command", "file_path", "url", "query", "pattern", "prompt")
-      ?? tool
-  }
   var detail = ""
   if let data = try? JSONSerialization.data(
-    withJSONObject: input, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes])
+    withJSONObject: input, options: [.sortedKeys, .withoutEscapingSlashes])
   {
     detail = String(decoding: data, as: UTF8.self)
   }
-  let request: [String: Any] = [
-    "agent": "Claude Code", "tool": tool, "summary": String(summary.prefix(400)),
-    "detail": String(detail.prefix(3000)), "cwd": hook["cwd"] as? String ?? "",
-    "timeout": timeout,
-  ]
-  guard let sender = Sender(),
-    let body = try? JSONSerialization.data(withJSONObject: request),
-    let verdict = sender.ask(String(decoding: body, as: UTF8.self), timeout: timeout)
-  else { exit(0) }
+  // Show what will actually run. Agent-written descriptions are never used as the summary.
+  let summary: String
+  switch tool {
+  case "Bash": summary = field("command") ?? detail
+  case "Edit", "MultiEdit", "Write", "Read", "NotebookEdit":
+    summary = field("file_path", "notebook_path") ?? detail
+  case "WebFetch": summary = field("url") ?? detail
+  case "WebSearch": summary = field("query") ?? detail
+  default: summary = detail.isEmpty ? tool : detail
+  }
+  guard let sender = Sender() else { exit(0) }
+  // Fit the request into one datagram by its encoded size. Anything cut is flagged, and the
+  // app then refuses to allow it from the notch (only Deny or the terminal).
+  var shownSummary = summary
+  var shownDetail = String(detail.prefix(3000))
+  var truncated = shownDetail.count < detail.count
+  func encode() -> String? {
+    let request: [String: Any] = [
+      "agent": "Claude Code", "tool": tool, "summary": shownSummary, "detail": shownDetail,
+      "cwd": hook["cwd"] as? String ?? "", "timeout": timeout, "truncated": truncated,
+    ]
+    return (try? JSONSerialization.data(withJSONObject: request, options: .withoutEscapingSlashes))
+      .map { String(decoding: $0, as: UTF8.self) }
+  }
+  var body = encode()
+  while let current = body, !sender.fits(ask: current) {
+    truncated = true
+    if !shownDetail.isEmpty {
+      shownDetail = String(shownDetail.prefix(shownDetail.count / 2))
+      if shownDetail.count < 64 { shownDetail = "" }
+    } else if shownSummary.count > 64 {
+      shownSummary = String(shownSummary.prefix(shownSummary.count / 2)) + " …(cut)"
+    } else {
+      body = nil
+      break
+    }
+    body = encode()
+  }
+  // If Claude Code gives up on the hook, remove our reply socket on the way out.
+  var stops: [DispatchSourceSignal] = []
+  for sig in [SIGTERM, SIGINT, SIGHUP] {
+    signal(sig, SIG_IGN)
+    let source = DispatchSource.makeSignalSource(signal: sig, queue: .global())
+    source.setEventHandler { @Sendable in
+      // Runs on a background queue while the main thread waits in recv().
+      if let path = Sender.pendingReply { unlink(path) }
+      _exit(0)
+    }
+    source.resume()
+    stops.append(source)
+  }
+  guard let body, let verdict = sender.ask(body, timeout: timeout) else { exit(0) }
   let reason = "Decided in the Notchburn notch"
   var output: [String: Any]?
   switch (event, verdict) {

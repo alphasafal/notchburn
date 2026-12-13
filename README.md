@@ -108,7 +108,8 @@ When Claude Code needs permission to run a command or edit a file, the island dr
 }
 ```
 
-- **Safe by design.** Only a real mouse click can approve. Keystrokes never reach the island, and the buttons wait 0.7 s after appearing so a click already in flight can't land on Allow. The request shows the exact command. Hover over it to see the full input.
+- **Safe by design.** Only a single, real mouse click can approve. Keystrokes never reach the island. Each card waits 0.7 s after it reaches the front, so a click aimed at the previous one can't land on Allow. You see the exact command, not the agent's description of it. Hidden characters are shown, and anything cut or disguised can only be denied or sent to the terminal.
+- **Try it without an agent:** `bash Scripts/demo-ask.sh "npm install left-pad"`.
 - **Never blocks the agent.** If you don't answer within 45 s (`nb --ask --timeout 90` to change), if you click **Terminal**, or if Notchburn isn't running, `nb` steps aside and Claude Code shows its usual prompt.
 - Works with `PreToolUse` hooks too. The `Stop` hook makes the island glow with “Agent finished”, and any script can do the same: `nb --notify "Deploy finished 🚀"`.
 

@@ -84,6 +84,7 @@ struct Turn {
   /// Pending agent permission requests, oldest first.
   var approvals: [Approval] = []
   @ObservationIgnored var modeBeforeApproval = Mode.idle
+  @ObservationIgnored var focusBeforeApproval = false
   @ObservationIgnored var alertTimer: Task<Void, Never>?
   /// The app that was in front before a dialog activated us, to hand focus back afterwards.
   @ObservationIgnored var previousApp: NSRunningApplication?
@@ -327,6 +328,8 @@ struct Turn {
     review = false
   }
   func back() {
+    // A waiting permission request owns the island until it is answered or expires.
+    guard mode != .approval else { return }
     guard let last = history.popLast() else { return }
     stop()
     persist()
@@ -338,6 +341,8 @@ struct Turn {
     mode = .answer
   }
   func clear() {
+    // A waiting permission request owns the island until it is answered or expires.
+    guard mode != .approval else { return }
     stop()
     remember()
     program = ""
@@ -370,6 +375,8 @@ struct Turn {
     }
   }
   func open(_ url: URL) {
+    // A waiting permission request owns the island until it is answered or expires.
+    guard mode != .approval else { return }
     clear()
     notice = "Reading on this Mac…"
     work = Task {
@@ -462,12 +469,16 @@ struct Turn {
   }
   /// Opens a command result that finished while the user was busy.
   func openLastCommand() {
+    // A waiting permission request owns the island until it is answered or expires.
+    guard mode != .approval else { return }
     guard let r = cliPending else { return }
     cliPending = nil
     play(r.result(pendingStatus), r.name, directory: r.directory)
     show()
   }
   func startTurn(_ name: String, _ attachment: Extract?, _ isLocal: Bool) {
+    // A waiting permission request owns the island until it is answered or expires.
+    guard mode != .approval else { return }
     stop()
     remember()
     active = nil

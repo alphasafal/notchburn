@@ -80,11 +80,12 @@ struct NotchView: View {
         .allowsHitTesting(false)
     )
     .dropDestination(for: URL.self) { items, _ in
-      guard let first = items.first else { return false }
+      guard let first = items.first, model.mode != .approval else { return false }
       model.drag = false
       model.open(first)
       return true
     } isTargeted: { inside in
+      guard model.mode != .approval else { return }
       model.drag = inside
       if inside && !model.expanded { model.mode = .peek }
       if !inside && model.mode == .peek { model.collapse() }

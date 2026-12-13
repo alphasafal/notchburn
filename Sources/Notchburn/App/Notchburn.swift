@@ -88,7 +88,7 @@ import SwiftUI
     add("Quit Notchburn", #selector(quit), "q")
   }
   @objc func openPin(_ sender: NSMenuItem) {
-    guard model.pins.indices.contains(sender.tag) else { return }
+    guard model.pins.indices.contains(sender.tag), model.mode != .approval else { return }
     model.stop()
     model.remember()
     model.restore(model.pins[sender.tag])
