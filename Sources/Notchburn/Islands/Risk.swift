@@ -89,15 +89,27 @@ struct Risk: Equatable {
           level: .changes, reason: "Runs a command with hidden or computed parts", opaque: true)
       }
     }
+    // Environment values ($TOKEN) in a network command can leak secrets to a server.
+    if text.range(of: #"\$[A-Za-z_{]"#, options: .regularExpression) != nil,
+      text.range(
+        of:
+          #"\b(curl|wget|http|https|xh|nc|ncat|ssh|scp|rsync|ftp|telnet|aria2c)\b|\bgit\b[^;|&]*\b(push|fetch|pull|clone|ls-remote)\b"#,
+        options: .regularExpression) != nil
+    {
+      worst = Risk(
+        level: .danger, reason: "Sends values from your environment to a server", opaque: true)
+    }
     if steps.count > 1 {
       worst.reason += " (and \(steps.count - 1) more step\(steps.count == 2 ? "" : "s"))"
     }
     return worst
   }
 
-  /// True when the line uses constructs whose effect can't be read from the words alone.
+  /// True when the line uses constructs whose effect can't be read from the words alone:
+  /// substitutions, variables, escapes, heredocs or eval.
   static func isOpaque(_ text: String) -> Bool {
-    ["$(", "`", "<(", ">(", "${", "$'", "<<", "\\", "eval "].contains { text.contains($0) }
+    ["`", "<(", ">(", "<<", "\\", "eval "].contains { text.contains($0) }
+      || text.range(of: #"\$[A-Za-z_{('(]"#, options: .regularExpression) != nil
   }
   /// Every run of text between shell metacharacters, each rated as if it were a command.
   static func fragments(_ text: String) -> [String] {
@@ -153,13 +165,22 @@ struct Risk: Equatable {
     return parts
   }
 
-  /// Splits one step into words, honouring quotes and backslashes, and drops env assignments.
+  /// Splits one step into words, honouring quotes and backslashes. Redirection operators
+  /// (>, >>, >|, >&, 2>, &>) always become words of their own, even when written without
+  /// spaces (`echo x>>~/.zshrc`).
   static func words(_ step: String) -> [String] {
     var out: [String] = []
     var word = ""
     var quote: Character?
     var escaped = false
-    for c in step {
+    let chars = Array(step)
+    var k = 0
+    func flush() {
+      if !word.isEmpty { out.append(word) }
+      word = ""
+    }
+    while k < chars.count {
+      let c = chars[k]
       if escaped {
         word.append(c)
         escaped = false
@@ -170,21 +191,44 @@ struct Risk: Equatable {
       } else if c == "'" || c == "\"" {
         quote = c
       } else if c == " " || c == "\t" {
-        if !word.isEmpty { out.append(word) }
-        word = ""
+        flush()
+      } else if c == ">" || c == "<" {
+        // A bare fd number or & directly before the operator belongs to it (2>, &>).
+        var op = (!word.isEmpty && word.allSatisfy(\.isNumber) || word == "&") ? word : ""
+        if op.isEmpty { flush() } else { word = "" }
+        op.append(c)
+        while k + 1 < chars.count, [">", "|", "&"].contains(chars[k + 1]) {
+          k += 1
+          op.append(chars[k])
+        }
+        out.append(op)
       } else {
         word.append(c)
       }
+      k += 1
     }
-    if !word.isEmpty { out.append(word) }
-    while let first = out.first, isAssignment(first) { out.removeFirst() }
+    flush()
     return out
   }
   static func isAssignment(_ word: String) -> Bool {
     word.range(of: #"^[A-Za-z_][A-Za-z0-9_]*="#, options: .regularExpression) != nil
   }
+  /// Environment variables that change what a program runs or loads.
+  static func dangerousEnv(_ assignment: String) -> Bool {
+    let key = String(assignment.prefix { $0 != "=" }).uppercased()
+    return key.hasPrefix("GIT_") || key.hasPrefix("DYLD_") || key.hasPrefix("LD_")
+      || key.hasPrefix("NPM_CONFIG_") || key.hasPrefix("PYTHON") || key.hasPrefix("LESS")
+      || [
+        "PATH", "PAGER", "MANPAGER", "EDITOR", "VISUAL", "RIPGREP_CONFIG_PATH", "BASH_ENV", "ENV",
+        "ZDOTDIR", "NODE_OPTIONS", "PERL5OPT", "PERL5LIB", "RUBYOPT", "RUBYLIB", "CURL_HOME",
+        "WGETRC",
+        "SSH_ASKPASS", "HOME", "PROMPT_COMMAND", "IFS", "SHELL", "XDG_CONFIG_HOME", "BROWSER",
+        "DOCKER_HOST", "KUBECONFIG", "AWS_PROFILE",
+      ].contains(key)
+  }
 
-  /// Commands that only read. Each is still checked for secret targets and output files.
+  /// Commands that only read. Each is still checked for secret targets, output files,
+  /// option flags that write or run programs, and unusual paths before it can be SAFE.
   static let readOnly: Set<String> = [
     "ls", "cat", "head", "tail", "less", "more", "grep", "rg", "ag", "fd", "find", "wc", "pwd",
     "echo", "printf", "which", "whereis", "type", "file", "stat", "du", "df", "tree", "date",
@@ -192,62 +236,107 @@ struct Risk: Equatable {
     "basename", "dirname", "realpath", "true", "false", "test", "[", "sleep", "ps", "uptime",
     "sw_vers", "otool", "nm", "lipo", "shasum", "md5", "sha256sum", "column", "nl", "rev",
   ]
-  /// Wrappers that run the command after them; they are skipped to rate the real command.
-  static let wrappers: Set<String> = [
-    "sudo", "doas", "time", "nice", "nohup", "exec", "command", "builtin", "env", "timeout",
-    "gtimeout", "caffeinate", "arch", "xcrun", "stdbuf", "unbuffer", "chronic", "ionice",
-    "taskpolicy",
+  /// Shell keywords and grouping that can precede the real command.
+  static let keywords: Set<String> = [
+    "if", "then", "else", "elif", "fi", "for", "while", "until", "do", "done", "case", "esac",
+    "function", "select", "in", "!", "{", "}", "(", ")", "((", "))", "[[", "]]", "coproc",
+  ]
+  /// Wrappers that run the command after them, with the options of each that take a value.
+  static let wrappers: [String: Set<String>] = [
+    "sudo": ["-u", "-g", "-h", "-p", "-C", "-U", "-r", "-t", "-T", "-D", "-R"],
+    "doas": ["-u", "-C"], "time": [], "nice": ["-n"], "nohup": [], "exec": ["-a"],
+    "command": [], "builtin": [], "env": ["-u", "-C", "-P", "--unset", "--chdir"],
+    "timeout": ["-s", "-k", "--signal", "--kill-after"],
+    "gtimeout": ["-s", "-k", "--signal", "--kill-after"],
+    "caffeinate": ["-t", "-w"], "arch": [], "xcrun": ["--sdk", "--toolchain"], "stdbuf": [],
+    "unbuffer": [], "chronic": [], "ionice": ["-c", "-n", "-p"],
+    "taskpolicy": ["-c", "-t", "-l", "-b", "-p"],
+  ]
+  static let systemBins = [
+    "/bin/", "/usr/bin/", "/sbin/", "/usr/sbin/", "/usr/local/bin/", "/opt/homebrew/bin/",
   ]
 
   static func rate(_ step: String) -> Risk {
     var w = words(step)
     var elevated = false
-    // Unwrap `sudo`, `env X=1`, `nice -n 5`, `timeout 30`, `arch -arm64` …
-    while let first = w.first.map({ $0.hasPrefix("\\") ? String($0.dropFirst()) : $0 }),
-      wrappers.contains(URL(fileURLWithPath: first).lastPathComponent)
-    {
-      let wrapper = URL(fileURLWithPath: first).lastPathComponent
-      if wrapper == "sudo" || wrapper == "doas" { elevated = true }
-      w.removeFirst()
-      while let next = w.first {
-        if next.hasPrefix("-") {
+    var assignments: [String] = []
+    // Strip shell keywords and grouping: `if …; then rm -rf ~; fi`, `( rm -rf ~ )`, `{ …; }`.
+    func unwrapSyntax() {
+      while let first = w.first {
+        if keywords.contains(first) {
           w.removeFirst()
-          // Options that take a value: nice -n N, sudo -u USER, timeout -s SIG, env -u NAME
-          if ["-n", "-u", "-g", "-s", "-k", "-C", "-p"].contains(next), !w.isEmpty {
-            w.removeFirst()
-          }
-        } else if isAssignment(next) {
-          w.removeFirst()
-        } else if ["timeout", "gtimeout"].contains(wrapper), next.first?.isNumber == true {
-          w.removeFirst()  // the duration
+        } else if let c = first.first, "({!".contains(c) {
+          w[0] = String(first.drop { "({!".contains($0) })
+          if w[0].isEmpty { w.removeFirst() }
         } else {
           break
         }
       }
-      if wrapper == "env" && w.isEmpty {
-        return Risk(level: .safe, reason: "Lists environment variables")
+      if let last = w.last, last.hasSuffix(")") || last.hasSuffix("}") {
+        w[w.count - 1] = String(last.reversed().drop { ")}".contains($0) }.reversed())
+        if w.last?.isEmpty == true { w.removeLast() }
       }
     }
-    guard var cmd = w.first else { return Risk(level: .changes, reason: "Runs a shell command") }
-    if cmd.hasPrefix("\\") { cmd.removeFirst() }
-    cmd = URL(fileURLWithPath: cmd).lastPathComponent
+    unwrapSyntax()
+    // Unwrap `sudo`, `env X=1`, `nice -n 5`, `timeout 30`, `exec -a name` … and leading X=1.
+    while true {
+      while let first = w.first, isAssignment(first) {
+        assignments.append(first)
+        w.removeFirst()
+      }
+      guard let first = w.first.map({ $0.hasPrefix("\\") ? String($0.dropFirst()) : $0 }),
+        let valued = wrappers[URL(fileURLWithPath: first).lastPathComponent]
+      else { break }
+      let wrapper = URL(fileURLWithPath: first).lastPathComponent
+      if wrapper == "sudo" || wrapper == "doas" { elevated = true }
+      w.removeFirst()
+      while let next = w.first,
+        next.hasPrefix("-") || isAssignment(next)
+          || ["timeout", "gtimeout"].contains(wrapper) && next.first?.isNumber == true
+      {
+        if wrapper == "env" && (next.hasPrefix("-S") || next.hasPrefix("--split-string")) {
+          return Risk(level: .danger, reason: "Runs a command hidden in an env -S string")
+        }
+        w.removeFirst()
+        if isAssignment(next) { assignments.append(next) }
+        if valued.contains(next), !w.isEmpty { w.removeFirst() }
+        if next == "--" { break }
+      }
+      if wrapper == "env" && w.isEmpty && assignments.isEmpty {
+        return Risk(level: .safe, reason: "Lists environment variables")
+      }
+      unwrapSyntax()
+    }
+    if let bad = assignments.first(where: dangerousEnv) {
+      return Risk(
+        level: .danger,
+        reason: "Changes how programs run with \(short(String(bad.prefix { $0 != "=" })))")
+    }
+    guard var word = w.first else {
+      return Risk(level: .changes, reason: "Sets shell variables")
+    }
+    if word.hasPrefix("\\") { word.removeFirst() }
+    let cmd = URL(fileURLWithPath: word).lastPathComponent
+    // A program run by path is only "the real ls" when it lives in a system folder.
+    let pathCommand =
+      word.contains("/")
+      && !systemBins.contains { word.hasPrefix($0) && !word.dropFirst($0.count).contains("/") }
     let args = Array(w.dropFirst())
     let flags = args.filter { $0.hasPrefix("-") }.joined()
-    let targets = args.filter { !$0.hasPrefix("-") }
+    let targets = args.filter { !$0.hasPrefix("-") && !$0.hasPrefix(">") && !$0.hasPrefix("<") }
     func target() -> String { targets.first.map { "“\(short($0))”" } ?? "files" }
     if elevated {
       return Risk(level: .danger, reason: "Runs “\(cmd)” as administrator (sudo)")
     }
-    // Output redirections: `> file`, `>> file`, `2> file`, `&> file`, `>| file`.
+    // Output redirections: `> file`, `>> file`, `>| file`, `>& file`, `2> file`, `&> file`.
     var writes: [String] = []
-    for (k, word) in w.enumerated() {
-      if word.range(of: #"^(\d*|&)>>?\|?$"#, options: .regularExpression) != nil, k + 1 < w.count {
-        writes.append(w[k + 1])
-      } else if let r = word.range(of: #"^(\d*|&)>>?\|?"#, options: .regularExpression),
-        r.upperBound < word.endIndex,
-        word[r.upperBound] != "&"
-      {
-        writes.append(String(word[r.upperBound...]))
+    for (k, op) in w.enumerated()
+    where k + 1 < w.count
+      && op.range(of: #"^(\d*|&)>(>|\||&)?$"#, options: .regularExpression) != nil
+    {
+      let target = w[k + 1]
+      if !(op.hasSuffix("&") && (target.allSatisfy(\.isNumber) || target == "-")) {
+        writes.append(target)
       }
     }
     writes.removeAll { $0 == "/dev/null" || $0 == "/dev/stderr" || $0 == "/dev/stdout" }
@@ -257,11 +346,93 @@ struct Risk: Equatable {
     if let system = writes.compactMap(systemPath).first {
       return Risk(level: .danger, reason: "Writes into \(system)")
     }
-    let base = rateCommand(cmd, args: args, flags: flags, targets: targets, target: target())
+    var base = rateCommand(cmd, args: args, flags: flags, targets: targets, target: target())
     if !writes.isEmpty && base.level == .safe {
-      return Risk(level: .changes, reason: "Writes output to “\(short(writes[0]))”")
+      base = Risk(level: .changes, reason: "Writes output to “\(short(writes[0]))”")
+    }
+    // SAFE certification: anything unusual about the step means it isn't verifiably safe.
+    if base.level == .safe && !assignments.isEmpty {
+      return Risk(level: .changes, reason: "Runs \(cmd) with custom environment settings")
+    }
+    if base.level == .safe && pathCommand {
+      return Risk(level: .changes, reason: "Runs the program “\(short(word))”")
     }
     return base
+  }
+
+  /// Options of read-only tools that write files or run other programs.
+  static func riskyReadFlags(_ cmd: String, _ args: [String]) -> Risk? {
+    func value(after pattern: String) -> String? {
+      guard
+        let k = args.firstIndex(where: { $0.range(of: pattern, options: .regularExpression) != nil }
+        )
+      else { return nil }
+      if let eq = args[k].firstIndex(of: "=") {
+        return String(args[k][args[k].index(after: eq)...])
+      }
+      return k + 1 < args.count ? args[k + 1] : ""
+    }
+    func writing(_ path: String?, _ what: String) -> Risk {
+      if let path, let s = secret(path) { return Risk(level: .danger, reason: "Overwrites \(s)") }
+      if let path, let s = systemPath(path) {
+        return Risk(level: .danger, reason: "Overwrites \(s)")
+      }
+      return Risk(level: .changes, reason: what)
+    }
+    switch cmd {
+    case "fd":
+      if args.contains(where: { ["-x", "-X"].contains($0) || $0.hasPrefix("--exec") }) {
+        return Risk(level: .danger, reason: "Runs a command on every file it finds")
+      }
+    case "rg", "ag":
+      if args.contains(where: { $0.hasPrefix("--pre") }) {
+        return Risk(level: .danger, reason: "Runs a program on every file it searches")
+      }
+    case "sort":
+      if let k = args.firstIndex(where: {
+        $0.range(of: #"^(-[A-Za-z]*o|--output)"#, options: .regularExpression) != nil
+      }) {
+        let flag = args[k]
+        let attached =
+          flag.hasPrefix("--output=")
+          ? String(flag.dropFirst(9))
+          : flag.hasPrefix("--") ? "" : String(flag.drop { $0 != "o" }.dropFirst())
+        let path = attached.isEmpty ? (k + 1 < args.count ? args[k + 1] : "") : attached
+        return writing(path, "Sorts into “\(short(path))”")
+      }
+    case "tree":
+      if let path = value(after: #"^-o$"#) {
+        return writing(path, "Writes a file listing to “\(short(path))”")
+      }
+    case "yq":
+      if args.contains(where: {
+        $0 == "--inplace" || $0.range(of: #"^-[A-Za-z]*i"#, options: .regularExpression) != nil
+      }) {
+        let file = args.last(where: { !$0.hasPrefix("-") })
+        return writing(file, "Edits “\(short(file ?? "a file"))” in place")
+      }
+    case "lipo":
+      if args.contains(where: {
+        ["-create", "-output", "-replace", "-remove", "-extract", "-thin"].contains($0)
+      }) {
+        return writing(value(after: #"^-output$"#), "Writes a binary with lipo")
+      }
+    case "uniq":
+      let files = args.filter { !$0.hasPrefix("-") }
+      if files.count > 1 { return writing(files[1], "Writes “\(short(files[1]))”") }
+    case "find":
+      if args.contains(where: {
+        [
+          "-delete", "-exec", "-execdir", "-ok", "-okdir", "-fprint", "-fprint0", "-fprintf",
+          "-fls",
+        ].contains($0)
+      }) {
+        return Risk(
+          level: .danger, reason: "Finds files and deletes, writes or runs commands on them")
+      }
+    default: break
+    }
+    return nil
   }
 
   static func rateCommand(
@@ -313,6 +484,29 @@ struct Risk: Equatable {
       if let secretPath = args.map({ uploadPath($0) }).compactMap(secret).first {
         return Risk(level: .danger, reason: "Uploads \(secretPath) to \(host)")
       }
+      if args.contains(where: {
+        $0 == "-K" || $0.hasPrefix("--config") || $0.hasPrefix("-K") || $0 == "-i" && cmd == "wget"
+      }) {
+        return Risk(level: .danger, reason: "Reads a config or URL file that can upload data")
+      }
+      if ["http", "https", "xh"].contains(cmd),
+        let method = args.first(where: { !$0.hasPrefix("-") }),
+        ["POST", "PUT", "PATCH", "DELETE"].contains(method.uppercased())
+      {
+        return Risk(level: .danger, reason: "Sends data to \(host)")
+      }
+      // -o / -O, also inside clusters like -fsSLo: check where the download goes.
+      if let k = args.firstIndex(where: {
+        $0.range(of: #"^-[A-Za-z]*o$"#, options: .regularExpression) != nil || $0 == "--output"
+      }),
+        k + 1 < args.count
+      {
+        let out = args[k + 1]
+        if let s = secret(out) ?? systemPath(out) {
+          return Risk(level: .danger, reason: "Overwrites \(s) with a download from \(host)")
+        }
+        return Risk(level: .changes, reason: "Downloads a file from \(host)")
+      }
       let sends = args.contains {
         $0.range(
           of:
@@ -329,6 +523,7 @@ struct Risk: Equatable {
       }
       if args.contains(where: {
         $0.hasPrefix("-o") || $0.hasPrefix("-O") || $0.hasPrefix("--output") || $0 == "-J"
+          || $0.range(of: #"^-[A-Za-z]*[oO]"#, options: .regularExpression) != nil
       })
         || cmd == "wget" || cmd == "aria2c"
       {
@@ -421,25 +616,32 @@ struct Risk: Equatable {
       return Risk(level: .danger, reason: "Schedules commands to run later")
     default:
       if readOnly.contains(cmd) {
-        if cmd == "find",
-          args.contains(where: {
-            [
-              "-delete", "-exec", "-execdir", "-ok", "-okdir", "-fprint", "-fprint0", "-fprintf",
-              "-fls",
-            ].contains($0)
+        if let risky = riskyReadFlags(cmd, args) { return risky }
+        if let secretPath = args.map(uploadPath).compactMap(secret).first {
+          return Risk(level: .danger, reason: "Reads \(secretPath)")
+        }
+        // A pattern like ~/.ss?/id_* or .en? can match secret files the literal text hides.
+        let readers: Set<String> = [
+          "cat", "head", "tail", "less", "more", "grep", "rg", "ag", "jq", "yq", "diff", "cmp",
+          "sort", "uniq", "column", "nl", "rev", "cut", "strings", "shasum", "md5", "sha256sum",
+          "file", "stat",
+        ]
+        if readers.contains(cmd),
+          targets.contains(where: { t in
+            t.contains(where: { "*?[".contains($0) })
+              && (t.hasPrefix(".") || t.hasPrefix("~") || t.contains("/.") || t.contains("$"))
           })
         {
           return Risk(
-            level: .danger, reason: "Finds files and deletes, writes or runs commands on them")
+            level: .danger, reason: "Reads files matched by a pattern that may include secrets")
         }
-        if cmd == "sort", args.contains(where: { $0.hasPrefix("-o") || $0.hasPrefix("--output") }) {
-          return Risk(level: .changes, reason: "Sorts into a file")
-        }
-        if cmd == "uniq", targets.count > 1 {
-          return Risk(level: .changes, reason: "Writes “\(short(targets[1]))”")
-        }
-        if let secretPath = targets.compactMap(secret).first {
-          return Risk(level: .danger, reason: "Reads \(secretPath)")
+        let recursive =
+          ["rg", "ag", "fd", "find", "du", "tree"].contains(cmd)
+          || ["grep", "ls"].contains(cmd) && (flags.contains("r") || flags.contains("R"))
+        if recursive,
+          targets.contains(where: { ["~", "~/", "/", "$HOME", "${HOME}", "/Users"].contains($0) })
+        {
+          return Risk(level: .changes, reason: "Searches your whole home folder or disk")
         }
         return Risk(level: .safe, reason: readOnlyReason(cmd, target))
       }
@@ -465,25 +667,48 @@ struct Risk: Equatable {
   static func dangerousGitKey(_ key: String) -> Bool {
     key.lowercased().range(
       of:
-        #"^(core\.(fsmonitor|pager|editor|sshcommand|hookspath|askpass|gitproxy)|alias\.|.*\.helper$|.*credential|diff\..*\.(textconv|command)|filter\.|merge\..*\.driver|sequence\.editor|gpg\.program|uploadpack|receivepack|protocol\.)"#,
+        #"^(core\.|alias\.|include|.*\.helper$|.*credential|diff\.|filter\.|merge\..*\.driver|sequence\.editor|gpg\.|pager\.|remote\..*\.(uploadpack|receivepack|vcs|proxy)|uploadpack|receivepack|protocol\.|url\.|http\.|.*program$|.*command$)"#,
       options: .regularExpression) != nil
   }
 
   static func git(_ all: [String]) -> Risk {
+    let risk = gitRating(all)
+    let configured = all.contains {
+      $0 == "-c" || $0.hasPrefix("--config-env")
+        || $0.hasPrefix("-c") && $0.count > 2 && !$0.hasPrefix("--")
+    }
+    if risk.level == .safe && configured {
+      return Risk(level: .changes, reason: "Runs git with custom settings")
+    }
+    return risk
+  }
+
+  static func gitRating(_ all: [String]) -> Risk {
     // Skip global options (`git -C dir`, `-c key=value`, `--git-dir=…`) to find the subcommand.
     var args = all
     var configs: [String] = []
     while let first = args.first, first.hasPrefix("-") {
       args.removeFirst()
-      if ["-C", "-c", "--git-dir", "--work-tree", "--namespace", "--exec-path", "--config-env"]
-        .contains(first),
+      if first.hasPrefix("--exec-path=")
+        || first == "--exec-path"
+          && args.first.map({ !$0.hasPrefix("-") && $0 != "status" }) == true && args.count > 1
+      {
+        return Risk(
+          level: .danger, reason: "Runs git with programs from another folder (--exec-path)")
+      }
+      if ["-C", "-c", "--git-dir", "--work-tree", "--namespace", "--config-env"].contains(first),
         let value = args.first
       {
         if first == "-c" || first == "--config-env" { configs.append(value) }
         args.removeFirst()
+      } else if first.hasPrefix("--config-env=") {
+        configs.append(String(first.dropFirst("--config-env=".count)))
       } else if first.hasPrefix("-c"), first.count > 2 {
         configs.append(String(first.dropFirst(2)))
       }
+    }
+    if let secretPath = all.map(uploadPath).compactMap(secret).first {
+      return Risk(level: .danger, reason: "Reads \(secretPath) through git")
     }
     if let key = configs.first(where: {
       dangerousGitKey($0.split(separator: "=").first.map(String.init) ?? $0)
@@ -496,6 +721,7 @@ struct Risk: Equatable {
     let runsPrograms = rest.contains {
       $0.hasPrefix("--upload-pack") || $0.hasPrefix("--receive-pack") || $0.hasPrefix("--exec")
         || $0 == "--ext-diff" || $0.hasPrefix("--output") || $0.hasPrefix("-o")
+        || $0.hasPrefix("-O") || $0.hasPrefix("--open-files-in-pager") || $0.hasPrefix("--textconv")
     }
     switch sub {
     case "status", "diff", "log", "show", "blame", "fetch", "ls-files", "rev-parse", "describe",
@@ -580,9 +806,31 @@ struct Risk: Equatable {
     let checks = ["test", "lint", "build", "typecheck", "check", "format", "fmt"]
     switch sub {
     case "test", "t", "lint", "build", "check", "fmt", "format", "typecheck":
+      let extra = Array(args.dropFirst())
+      if extra.contains(where: {
+        $0.hasPrefix("-toolexec") || $0.hasPrefix("-exec") || $0.hasPrefix("--exec")
+      }) {
+        return Risk(level: .danger, reason: "Runs another program during the \(sub)")
+      }
+      if let k = extra.firstIndex(where: { $0 == "-o" || $0.hasPrefix("-o=") || $0 == "--out-dir" })
+      {
+        let out =
+          extra[k].hasPrefix("-o=")
+          ? String(extra[k].dropFirst(3)) : (k + 1 < extra.count ? extra[k + 1] : "")
+        if let s = systemPath(out) ?? secret(out) {
+          return Risk(level: .danger, reason: "Writes the build output into \(s)")
+        }
+        return Risk(level: .changes, reason: "Builds into “\(short(out))”")
+      }
+      if ["gem", "pod"].contains(cmd) || extra.count > 2 {
+        return Risk(level: .changes, reason: "Runs \(cmd) \(sub) with options")
+      }
       return Risk(
         level: .safe,
         reason: sub == "build" ? "Builds your project" : "Runs your project’s \(sub) script")
+    case "audit" where args.contains("fix") || args.contains("--fix"):
+      return Risk(
+        level: .changes, reason: "Upgrades packages to fix vulnerabilities (\(cmd) audit fix)")
     case "list", "ls", "outdated", "info", "show", "view", "search", "why", "audit", "--version",
       "-v",
       "doctor", "tree":

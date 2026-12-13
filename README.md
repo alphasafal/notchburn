@@ -101,7 +101,7 @@ When Claude Code needs permission to run a command or edit a file, the island dr
 - 🟠 **CHANGES**, e.g. *Adds left-pad to your project*. For file edits you see a **red/green diff** of the exact change before you decide.
 - 🔴 **DANGER**, e.g. ***Deletes “old-site” and everything inside it***. The notch glows red, plays an alert, and Allow becomes **Hold to allow**. Danger is never allowed permanently.
 
-Ratings are made on your Mac by fixed rules, instantly and privately, with no AI call. Add this to `~/.claude/settings.json`:
+Ratings are made on your Mac by fixed rules, instantly and privately, with no AI call. They're deliberately cautious. A command is only green when every part of it can be read and is known not to change anything. Anything with hidden parts (`$(…)`, variables, escapes) is never green. Ratings are guidance to help you decide, not a sandbox: you're still the one who approves. Add this to `~/.claude/settings.json`:
 
 ```json
 {
