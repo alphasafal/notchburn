@@ -1,10 +1,10 @@
-# Verification for 0.3.0
+# Verification for 0.4.0
 
 Built for arm64 with Swift 6.4.2 and the macOS 27.3 SDK on December 13, 2026. Dependencies were resolved from GitHub and pinned in `Package.resolved` (OpenUI 1.3.0, swift-syntax 604.0.0).
 
 ## Automated
 
-- `swift test` passes: **86 logic checks** and offscreen render snapshots of every island state.
+- `swift test` passes: **143 logic checks** and offscreen render snapshots of every island state.
 - New in 0.3:
   - end-to-end bridge delivery of about 30 KB of coloured, multi-byte output in order
   - single-owner bridge lock
