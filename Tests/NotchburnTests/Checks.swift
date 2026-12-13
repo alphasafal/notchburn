@@ -298,6 +298,144 @@ import SwiftUI
       got.first?.type == "start" && got.filter { $0.type == "chunk" }.map(\.body).joined() == output
         && got.contains { $0.type == "end" && $0.body == "1" } && got.last?.type == "notify",
       "Bridge delivers every packet (\(got.count))")
+    // Agent Live Activity and OpenUI receipt
+    var turn = AgentRun(
+      session: "s1", agent: "Claude Code", cwd: folder, started: date, lastEvent: date)
+    turn.apply(
+      event: "PreToolUse", tool: "Read",
+      input: ["file_path": folder.appendingPathComponent("values.csv").path], now: date)
+    turn.apply(
+      event: "PreToolUse", tool: "Edit",
+      input: ["file_path": folder.appendingPathComponent("values.csv").path], now: date)
+    turn.apply(
+      event: "PreToolUse", tool: "Edit",
+      input: ["file_path": folder.appendingPathComponent("values.csv").path], now: date)
+    turn.apply(
+      event: "PreToolUse", tool: "Bash", input: ["command": "npm test \"quoted\" && echo ok"],
+      now: date.addingTimeInterval(95))
+    turn.dangerStopped = ["rm -rf ~"]
+    turn.approved = 2
+    turn.finished = date.addingTimeInterval(134)
+    try check(
+      turn.steps == 4 && turn.files.count == 1 && turn.tally.edits[turn.files[0]] == 2
+        && turn.commands.count == 1
+        && turn.current.hasPrefix("Running npm test") && turn.elapsed == "2m 14s", "Agent activity")
+    let receiptParse = library.parse(LangText(turn.receipt))
+    try check(
+      receiptParse.meta.errors.isEmpty && receiptParse.meta.unresolved.isEmpty
+        && receiptParse.root?.typeName == "Stack",
+      "Receipt is valid OpenUI: \(receiptParse.meta.errors)")
+    try check(
+      turn.receipt.contains("OpenInEditor") && turn.receipt.contains("ShareCard"), "Receipt actions"
+    )
+    let live = NotchStore()
+    func activity(_ body: [String: Any]) -> Packet {
+      Packet(
+        token: "t", id: UUID(), type: "activity",
+        body: String(decoding: try! JSONSerialization.data(withJSONObject: body), as: UTF8.self))
+    }
+    live.receiveActivity(
+      activity(["event": "UserPromptSubmit", "session": "a", "cwd": folder.path]))
+    live.receiveActivity(
+      activity([
+        "event": "PreToolUse", "session": "a", "tool": "Bash", "input": ["command": "swift test"],
+      ]))
+    try check(live.agent?.steps == 1 && live.mode == .island, "Live Activity starts")
+    live.receiveActivity(activity(["event": "Stop", "session": "a", "message": "Done!"]))
+    try check(live.agent?.finished != nil && live.agent?.lastMessage == "Done!", "Turn finishes")
+    live.openReceipt()
+    try check(
+      live.agent == nil && live.cwd == folder && live.title.contains("receipt"), "Receipt opens")
+    // Two sessions at once keep separate runs; one session's Stop doesn't finish the other.
+    let pair = NotchStore()
+    pair.receiveActivity(activity(["event": "UserPromptSubmit", "session": "A"]))
+    pair.receiveActivity(
+      activity([
+        "event": "PreToolUse", "session": "A", "tool": "Bash", "input": ["command": "swift test"],
+      ]))
+    pair.receiveActivity(activity(["event": "UserPromptSubmit", "session": "B"]))
+    pair.receiveActivity(
+      activity([
+        "event": "PreToolUse", "session": "B", "tool": "Read", "input": ["file_path": "/p/x"],
+      ]))
+    pair.receiveActivity(activity(["event": "Stop", "session": "B"]))
+    try check(
+      pair.agentRuns["A"]?.steps == 1 && pair.agentRuns["A"]?.finished == nil
+        && pair.agentRuns["B"]?.finished != nil && pair.agent?.session == "A",
+      "Sessions stay separate")
+    // Finished calls (PostToolUse) are what the receipt counts when that hook is set up.
+    var counted = AgentRun(
+      session: "c", agent: "Claude Code", cwd: nil, started: date, lastEvent: date)
+    counted.apply(event: "PreToolUse", tool: "Bash", input: ["command": "rm -rf build"], now: date)
+    counted.apply(event: "PreToolUse", tool: "Bash", input: ["command": "swift test"], now: date)
+    counted.apply(event: "PostToolUse", tool: "Bash", input: ["command": "swift test"], now: date)
+    try check(
+      counted.commands == ["swift test"] && counted.steps == 1, "Receipt counts finished calls")
+    // A denied call is dropped from the attempted tally.
+    let denyStore = NotchStore()
+    denyStore.receiveActivity(
+      activity([
+        "event": "PreToolUse", "session": "d", "tool": "Bash", "input": ["command": "rm -rf ~"],
+      ]))
+    if let card = Approval.parse(
+      Packet(
+        token: "t", id: UUID(), type: "ask",
+        body: #"{"tool":"Bash","summary":"rm -rf ~","command":"rm -rf ~","session":"d"}"#))
+    {
+      denyStore.recordDecision(card, .deny)
+    }
+    try check(
+      denyStore.agentRuns["d"]?.commands.isEmpty == true
+        && denyStore.agentRuns["d"]?.dangerStopped.count == 1,
+      "Denied command not listed as run")
+    try check(
+      turn.summary.contains("- values.csv") && !turn.summary.contains(folder.path),
+      "Summary hides full paths")
+    try check(
+      turn.receipt.contains(#"@ShareCard("#) && turn.receipt.contains(#"\"steps\":\"4\""#),
+      "Share card carries its turn")
+    // nb --activity forwards only short, named fields and never prints.
+    if fm.isExecutableFile(
+      atPath: URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+        .deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent(
+          ".build/debug/nb"
+        ).path)
+    {
+      let activityFolder = URL(
+        fileURLWithPath: "/tmp/nb-" + UUID().uuidString.prefix(6), isDirectory: true)
+      defer { try? fm.removeItem(at: activityFolder) }
+      let seen = Inbox()
+      let activityListener = try Listener(folder: activityFolder) { seen.add($0) }
+      let nbPath = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+        .deletingLastPathComponent()
+        .deletingLastPathComponent().appendingPathComponent(".build/debug/nb")
+      let printed: String = await Task.detached {
+        let task = Process()
+        task.executableURL = nbPath
+        task.arguments = ["--activity"]
+        task.environment = ["NB_BRIDGE_DIR": activityFolder.path]
+        let input = Pipe()
+        let output = Pipe()
+        task.standardInput = input
+        task.standardOutput = output
+        try? task.run()
+        input.fileHandleForWriting.write(
+          Data(
+            #"{"hook_event_name":"PreToolUse","session_id":"x","tool_name":"Write","tool_input":{"file_path":"/p/a.txt","content":"TOP SECRET CONTENT","command":"curl -H 'Authorization: Bearer abc123' https://x.dev/?token=sk-ABCDEFGHIJKLMNOP && cat <<EOF > .env\nSECRET=1\nEOF"}}"#
+              .utf8))
+        try? input.fileHandleForWriting.close()
+        task.waitUntilExit()
+        return String(decoding: output.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+      }.value
+      for _ in 0..<20 where seen.all.isEmpty { try await Task.sleep(for: .milliseconds(50)) }
+      let body = seen.all.first?.body ?? ""
+      try check(
+        printed.isEmpty && body.contains("/p/a.txt") && !body.contains("TOP SECRET")
+          && !body.contains("abc123") && !body.contains("sk-ABCDEFGHIJKLMNOP")
+          && !body.contains("SECRET=1"),
+        "nb --activity is silent, sends no contents and masks secrets: \(body)")
+      withExtendedLifetime(activityListener) {}
+    }
     withExtendedLifetime(listener) {}
     // Approvals: ask/answer round trip over a private reply socket.
     final class Holder: @unchecked Sendable { var listener: Listener? }
@@ -634,6 +772,57 @@ import SwiftUI
       }
     }
     s.approvals = []
+    // Agent Live Activity, receipt and share card
+    var demo = AgentRun(
+      session: "demo", agent: "Claude Code", cwd: URL(fileURLWithPath: "/p/notchburn"),
+      started: .now.addingTimeInterval(-151), lastEvent: .now)
+    for (tool, input) in [
+      ("Read", ["file_path": "/p/notchburn/Sources/Store.swift"]),
+      ("Edit", ["file_path": "/p/notchburn/Sources/Store.swift"]),
+      ("Edit", ["file_path": "/p/notchburn/Sources/NotchView.swift"]),
+      ("Bash", ["command": "swift test"]), ("Edit", ["file_path": "/p/notchburn/README.md"]),
+      ("Grep", ["pattern": "collapse"]), ("Bash", ["command": "swift build"]),
+    ] {
+      demo.apply(event: "PreToolUse", tool: tool, input: input, now: .now)
+    }
+    demo.approved = 3
+    demo.dangerStopped = ["rm -rf ~/Projects/old-site"]
+    s.agent = demo
+    s.mode = .island
+    try await Task.sleep(for: .milliseconds(500))
+    window.setContentSize(s.cutout.outer(.island, body: 0))
+    try await Task.sleep(for: .milliseconds(200))
+    func snap(_ name: String) throws {
+      host.layoutSubtreeIfNeeded()
+      guard let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds) else { return }
+      host.cacheDisplay(in: host.bounds, to: rep)
+      if let output = ProcessInfo.processInfo.environment["SNAPSHOT_DIR"],
+        let png = rep.representation(using: .png, properties: [:])
+      {
+        try png.write(to: URL(fileURLWithPath: output).appendingPathComponent(name))
+      }
+    }
+    try snap("agent-live.png")
+    demo.finished = .now
+    s.agent = nil
+    s.lastReceipt = demo
+    s.mode = .answer
+    s.program = demo.receipt
+    s.title = "Claude Code receipt"
+    s.renderID = UUID()
+    try await Task.sleep(for: .milliseconds(700))
+    window.setContentSize(s.cutout.outer(.answer, body: 600))
+    try await Task.sleep(for: .milliseconds(300))
+    try snap("agent-receipt.png")
+    let card = ImageRenderer(content: AgentShareCard(run: demo))
+    card.scale = 2
+    if let output = ProcessInfo.processInfo.environment["SNAPSHOT_DIR"],
+      let tiff = card.nsImage?.tiffRepresentation, let rep = NSBitmapImageRep(data: tiff),
+      let png = rep.representation(using: .png, properties: [:])
+    {
+      try png.write(to: URL(fileURLWithPath: output).appendingPathComponent("share-card.png"))
+    }
+    s.lastReceipt = nil
     s.mode = .prompt
     s.program = ""
     s.target = nil

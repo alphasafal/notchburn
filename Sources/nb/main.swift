@@ -24,6 +24,10 @@ if name == "--help" || name == "-h" {
       normal terminal prompt appears:
       "PermissionRequest": [{"matcher": "*", "hooks": [{"type": "command", "command": "nb --ask"}]}]
 
+    Usage: nb --activity
+      Claude Code hook (UserPromptSubmit, PreToolUse, PostToolUse, Stop) that shows what the agent is
+      doing as a Live Activity in the island, and a receipt when it finishes.
+
     Usage: nb --notify [message]
       Make the island glow with a message. Without a message, reads a JSON hook
       payload from stdin (Claude Code, Codex and similar agents), for example:
@@ -42,6 +46,80 @@ func hookMessage(_ data: Data) -> String? {
   }
   if event == "Stop" || event == "agent-turn-complete" { return "Agent finished" }
   return event.isEmpty ? "" : event
+}
+/// Masks values that look like secrets (tokens, keys, passwords) before anything is shown.
+func masked(_ text: String) -> String {
+  var out = text
+  let rules: [(String, String)] = [
+    (#"(?i)\b(bearer|basic|token)\s+[A-Za-z0-9._~+/=-]{6,}"#, "$1 •••"),
+    (
+      #"(?i)((api[_-]?key|access[_-]?token|token|secret|password|passwd|authorization)["']?\s*[:=]\s*["']?)[^\s"'&]+"#,
+      "$1•••"
+    ),
+    (#"sk-[A-Za-z0-9_-]{10,}"#, "•••"), (#"gh[pousr]_[A-Za-z0-9_]{10,}"#, "•••"),
+    (#"xox[abprs]-[A-Za-z0-9-]+"#, "•••"), (#"AKIA[0-9A-Z]{16}"#, "•••"),
+    (#"eyJ[\w-]+\.[\w-]+\.[\w-]+"#, "•••"), (#"(?i)://[^/\s:@]+:[^@\s]+@"#, "://•••@"),
+  ]
+  for (pattern, template) in rules {
+    out = out.replacingOccurrences(of: pattern, with: template, options: .regularExpression)
+  }
+  return out
+}
+/// Cuts a string to at most `limit` UTF-8 bytes on a character boundary.
+func capped(_ text: String, _ limit: Int) -> String {
+  var out = ""
+  for ch in text {
+    if out.utf8.count + String(ch).utf8.count > limit { break }
+    out.append(ch)
+  }
+  return out
+}
+if name == "--activity" {
+  // A Claude Code hook (UserPromptSubmit, PreToolUse, PostToolUse, Stop) that reports what the
+  // agent is doing to the island. It never prints anything and always exits 0, so it can't
+  // change a decision or slow the agent down. It sends no file contents, only the first line
+  // of a command (before any heredoc), with secret-looking values masked.
+  var ready = pollfd(fd: STDIN_FILENO, events: Int16(POLLIN), revents: 0)
+  guard isatty(STDIN_FILENO) == 0, poll(&ready, 1, 300) > 0,
+    let hook = try? JSONSerialization.jsonObject(
+      with: FileHandle.standardInput.readData(ofLength: 1 << 20)) as? [String: Any]
+  else { exit(0) }
+  var input: [String: Any] = [:]
+  for (key, value) in hook["tool_input"] as? [String: Any] ?? [:] {
+    guard ["file_path", "notebook_path", "command", "pattern", "url", "query"].contains(key),
+      var text = value as? String
+    else { continue }
+    if key == "command" {
+      text = String(text.split(separator: "\n", omittingEmptySubsequences: false).first ?? "")
+      if let heredoc = text.range(of: "<<") { text = String(text[..<heredoc.lowerBound]) + "<<…" }
+    }
+    input[key] = capped(masked(text), 300)
+  }
+  var event: [String: Any] = [
+    "event": hook["hook_event_name"] as? String ?? "",
+    "session": capped(hook["session_id"] as? String ?? "", 100),
+    "tool": capped(hook["tool_name"] as? String ?? "", 100), "input": input,
+    "cwd": capped(hook["cwd"] as? String ?? "", 512),
+    "message": capped(masked(hook["last_assistant_message"] as? String ?? ""), 400),
+    "agent": "Claude Code",
+  ]
+  let bridge = ProcessInfo.processInfo.environment["NB_BRIDGE_DIR"].map { URL(fileURLWithPath: $0) }
+  if let sender = Sender(folder: bridge) {
+    func send() -> Bool {
+      guard
+        let body = try? JSONSerialization.data(
+          withJSONObject: event, options: .withoutEscapingSlashes)
+      else { return false }
+      return sender.publish("activity", String(decoding: body, as: UTF8.self))
+    }
+    if !send() {
+      // Too big after escaping: always deliver the event itself, without its details.
+      event["input"] = [String: Any]()
+      event["message"] = ""
+      _ = send()
+    }
+  }
+  exit(0)
 }
 if name == "--notify" {
   var text = arguments.dropFirst().joined(separator: " ")
@@ -155,6 +233,7 @@ if name == "--ask" {
     var request: [String: Any] = [
       "agent": "Claude Code", "tool": tool, "summary": shownSummary, "detail": shownDetail,
       "cwd": hook["cwd"] as? String ?? "", "timeout": timeout, "truncated": truncated,
+      "session": hook["session_id"] as? String ?? "",
     ]
     if let command {
       request["command"] = command.count <= shownSummary.count ? command : shownSummary

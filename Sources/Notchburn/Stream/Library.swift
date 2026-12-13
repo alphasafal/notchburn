@@ -7,6 +7,8 @@ import SwiftUI
   var label: String
 }
 @OpenUIAction struct PinToNotch {}
+/// Copies a shareable image of the last agent turn to the clipboard.
+@OpenUIAction struct ShareCard { var stats: String }
 @OpenUIAction struct OpenInEditor {
   var path: String
   var line: Int
@@ -46,7 +48,7 @@ enum Catalog {
     ],
     actions: [
       CopyText.self, StartTimer.self, PinToNotch.self, OpenInEditor.self, RevealInFinder.self,
-      AddCalendarEvent.self, AddReminder.self,
+      AddCalendarEvent.self, AddReminder.self, ShareCard.self,
     ],
     tools: [Weather.self, Eta.self, Agenda.self, Device.self, Now.self, Attachment.self])
 }
@@ -78,6 +80,7 @@ struct RenderedAnswer: View {
         return file.text
       }
       .onOpenUIAction(CopyText.self) { model.copy($0.text, untrusted: !model.offline) }
+      .onOpenUIAction(ShareCard.self) { model.shareCard($0.stats) }
       .onOpenUIAction(StartTimer.self) { model.timer(seconds: $0.seconds, label: $0.label) }
       .onOpenUIAction(PinToNotch.self) { _ in
         if model.active == nil { model.pin() } else { model.collapse() }

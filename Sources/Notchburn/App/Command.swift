@@ -126,17 +126,9 @@ extension Store {
       run = Run(id: p.id, name: p.body, directory: URL(fileURLWithPath: dir))
       if !expanded && mode != .approval { mode = .island }
     case "notify":
-      let text = String(p.body.prefix(140))
-      alert = text
-      notice = text
-      if !expanded && mode != .approval { mode = .island }
-      pulse()
-      alertTimer?.cancel()
-      alertTimer = Task { [weak self] in
-        try? await Task.sleep(for: .seconds(15))
-        guard let self, !Task.isCancelled, self.alert == text else { return }
-        self.dismissAlert()
-      }
+      showAlert(String(p.body.prefix(140)))
+    case "activity":
+      receiveActivity(p)
     case "ask":
       receiveAsk(p)
     case "chunk":

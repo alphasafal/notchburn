@@ -34,6 +34,8 @@ struct Approval: Identifiable {
   let file: String?
   /// The rule "Always allow" would save, e.g. "Bash(npm test)". Nil when not offered.
   let alwaysLabel: String?
+  /// The Claude Code session that asked, to count the decision in the right turn.
+  let session: String?
   /// Buttons ignore clicks until this moment. Reset each time the card comes to the front,
   /// so a click aimed at the previous card can never land on this one.
   var armed: Date
@@ -80,6 +82,7 @@ struct Approval: Identifiable {
           rule.count <= 120 && !reveal(rule).1
             ? "“\(rule)”" + ((obj["always_session"] as? Bool ?? false) ? " this session" : "") : nil
         },
+      session: text("session"),
       armed: now.addingTimeInterval(arming))
   }
   /// Replaces characters that render invisibly or reorder text (newlines, tabs, ANSI escapes,
@@ -165,6 +168,7 @@ extension Store {
         danger: current.risk.level == .danger, held: held)
     else { return }
     let delivered = server?.reply(to: current.packet, verdict.rawValue) ?? false
+    if delivered { recordDecision(current, verdict) }
     if !delivered && verdict != .ask {
       notice = "That \(current.tool) request had already ended. Answer it in the terminal."
     } else {
@@ -189,7 +193,8 @@ extension Store {
       mode = modeBeforeApproval
       surface.position(self, focus: focusBeforeApproval)
     } else {
-      mode = .rest(!pins.isEmpty || run != nil || cliPending != nil || alert != nil || ready)
+      mode = .rest(
+        !pins.isEmpty || run != nil || cliPending != nil || alert != nil || ready || agent != nil)
     }
   }
 }
