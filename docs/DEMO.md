@@ -1,21 +1,17 @@
-# Wildcard demo and submission draft
+# Demo script (about 60 seconds)
 
-**Notchburn** turns the MacBook notch into a live surface for tiny, interactive apps.
+**Notchburn**: every other notch app ships fixed widgets. Notchburn turns whatever you're doing into the right tiny app, live in the notch.
 
-Record the real Mac desktop at native resolution. Use captions and label any offline examples. Avoid private files and account details. A short phone shot can establish where the panel sits.
+Record the real Mac desktop at native resolution with a clean desktop. Label offline examples, and avoid private files and account details. A short phone shot shows where the notch is.
 
-| Seconds | Capture |
-| --- | --- |
-| 0–4 | Hover at the camera cutout and open the panel. |
-| 4–15 | Ask a connected model for a dinner departure time. Show the route and weather only if the services returned data. |
-| 15–21 | Confirm Pin and show the live clock. |
-| 21–31 | Drop a bill, review the extract, split four ways then five, copy the message. |
-| 31–45 | Run a failing test suite through nb. Show the summary and confirm a jump to a source file. |
-| 45–53 | Drop the sample CSV and switch from orders to sales. |
-| 53–60 | Show the flame and the public project address once published. |
+| Seconds | Capture | Caption |
+| --- | --- | --- |
+| 0–3 | Phone shot: the cursor touches the notch and the island springs open | Your notch, but useful |
+| 3–12 | Type “25 min focus”, the timer streams in, **Pin**, and it shrinks into the island | Ask → a live app, not a chat reply |
+| 12–24 | Drop `dinner-bill.pdf` → review → split → slide from 4 to 5 people → copy | Drop a bill → split calculator |
+| 24–33 | Drop `sales.csv` → chart → hover a day | Drop a CSV → chart |
+| 33–45 | `nb npm test` fails → the island glows ✕ → open → jump to the failing line | Your terminal, in the notch |
+| 45–55 | A Claude Code turn ends → the island glows “Agent finished” | Your AI agents, in the notch |
+| 55–60 | Flame logo and the repository address | Free & open source · Built with @openuidev |
 
-**Draft post**
-
-I made the top of my MacBook useful. Notchburn turns a bill into a split calculator, a CSV into a chart, and a terminal test run into a list of fixes. Pin an answer and it stays live above your work. Built with SwiftUI and @openuidev for #BurnTheChat.
-
-Before posting, add the verified repository link, release link and real recording. Check competition rules and dates again. No submission or post has been published.
+Before posting, check the competition rules and dates again. Use the real recording and the published repository and release links.
