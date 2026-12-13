@@ -48,8 +48,11 @@ struct Turn {
   var history: [Turn] = []
   var active: UUID?
   var renderID = UUID()
-  var target: Date?
-  var paused: Double? = nil
+  var target: Date? { didSet { if target != oldValue { scheduleAlarm() } } }
+  var paused: Double? = nil { didSet { if paused != oldValue { scheduleAlarm() } } }
+  /// Briefly true when a timer completes; the island glows and chimes.
+  var flash = false
+  @ObservationIgnored var alarm: Task<Void, Never>?
   var duration: Double? = nil
   var original: Double? = nil
   var left = ""
@@ -103,8 +106,9 @@ struct Turn {
     hover?.cancel()
     if inside && mode == .idle {
       mode = .peek
+      NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
       hover = Task {
-        try? await Task.sleep(for: .milliseconds(450))
+        try? await Task.sleep(for: .milliseconds(320))
         if !Task.isCancelled && mode == .peek && !drag { show(focus: false) }
       }
     } else if !inside && !drag
@@ -141,6 +145,30 @@ struct Turn {
     target = Date(timeIntervalSince1970: seconds)
     duration = max(1, ceil(seconds - Date.now.timeIntervalSince1970))
     left = label
+  }
+  /// Schedules a single completion chime for the visible timer. Absolute targets mean the
+  /// alarm still fires at the right moment after sleep, pause/resume or a restart.
+  func scheduleAlarm() {
+    alarm?.cancel()
+    alarm = nil
+    guard let date = target, paused == nil, date > .now, date.timeIntervalSinceNow < 2_678_400 else {
+      return
+    }
+    alarm = Task { [weak self] in
+      try? await Task.sleep(for: .seconds(date.timeIntervalSinceNow))
+      guard let self, !Task.isCancelled, self.target == date, self.paused == nil else { return }
+      self.ring()
+    }
+  }
+  func ring() {
+    NSSound(named: "Glass")?.play()
+    NSHapticFeedbackManager.defaultPerformer.perform(.levelChange, performanceTime: .now)
+    notice = (left.nonempty ?? "Timer") + " complete"
+    flash = true
+    Task { [weak self] in
+      try? await Task.sleep(for: .milliseconds(1600))
+      self?.flash = false
+    }
   }
   func remainingText(_ date: Date, at now: Date) -> String {
     if let paused { return clock(now.addingTimeInterval(paused), at: now) }

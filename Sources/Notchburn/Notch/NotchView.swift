@@ -9,16 +9,18 @@ struct NotchView: View {
   @Environment(\.colorSchemeContrast) private var contrast
   @State private var details = false
   @State private var height: CGFloat = 162
-  private var shape: UnevenRoundedRectangle {
-    let radius: CGFloat = model.expanded ? 28 : 14
-    return UnevenRoundedRectangle(
-      bottomLeadingRadius: radius, bottomTrailingRadius: radius, style: .continuous)
+  /// One spring drives every morph so size, shoulders and corners stay in lockstep.
+  private var morph: Animation? {
+    reduced ? nil : .spring(response: 0.42, dampingFraction: model.expanded ? 0.8 : 0.9)
   }
   var body: some View {
+    let mode = model.mode
+    let size = model.cutout.outer(mode, body: model.bodyHeight)
+    let ears = model.cutout.ears(mode)
+    let shape = NotchShape(top: ears, bottom: model.cutout.corner(mode))
     ZStack(alignment: .top) {
-      Color.black
       if model.expanded {
-        // Keep text at its final width while the panel grows around it.
+        // Keep text at its final width while the island grows around it.
         VStack(spacing: 0) {
           header.frame(height: model.cutout.header)
           composer.padding(.top, 5).padding(.bottom, 14)
@@ -37,44 +39,53 @@ struct NotchView: View {
         .padding(.horizontal, 18)
         .frame(width: 520, alignment: .top)
         .fixedSize(horizontal: true, vertical: true)
-        .transition(.opacity)
+        .transition(reduced ? .opacity : .notchContent)
       } else {
-        compact
+        compact.padding(.horizontal, ears)
+          .transition(reduced ? .opacity : .notchContent)
         if model.mode == .island && model.active != nil && model.program.contains("Query(") {
           RenderedAnswer(model: model).id(model.renderID).frame(width: 480, height: 0).hidden()
             .accessibilityHidden(true)
         }
       }
-    }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-      .animation(reduced ? nil : .easeOut(duration: 0.16), value: model.expanded)
-      .overlay(
-        shape.strokeBorder(
-          model.drag
-            ? Color.ember
+    }
+    .frame(width: size.width, height: size.height, alignment: .top)
+    .background(shape.fill(Color.black))
+    .overlay(
+      NotchShape(top: ears, bottom: model.cutout.corner(mode), closed: false).stroke(
+        model.drag
+          ? Color.ember
+          : model.flash
+            ? Color.ember.opacity(0.85)
             : .white.opacity(contrast == .increased ? 0.66 : model.expanded ? 0.13 : 0),
-          lineWidth: model.drag ? 2 : 1)
-      )
-      .clipShape(shape).contentShape(shape)
-      .onHover { model.hoverChange($0) }
-      .dropDestination(for: URL.self) { items, _ in
-        guard let first = items.first else { return false }
-        model.drag = false
-        model.open(first)
-        return true
-      } isTargeted: { inside in
-        model.drag = inside
-        if inside && !model.expanded { model.mode = .peek }
-        if !inside && model.mode == .peek { model.collapse() }
-      }
-      .onChange(of: model.focusID) { _, _ in typing = true }
-      .onAppear { if model.expanded { typing = true } }
-      .onChange(of: model.mode) { _, mode in
-        if mode.expanded && model.surface.panel.isKeyWindow { typing = true }
-        if !mode.expanded { typing = false }
-      }
-      .onChange(of: model.busy) { _, busy in if !busy { resize() } }
-      .onChange(of: model.review) { _, _ in details = false }
-      .tint(.ember).preferredColorScheme(.dark).environment(\.colorScheme, .dark)
+        lineWidth: model.drag || model.flash ? 2 : 1)
+    )
+    .clipShape(shape).contentShape(shape)
+    .shadow(color: .black.opacity(model.expanded ? 0.5 : 0), radius: 22, y: 10)
+    .shadow(color: Color.ember.opacity(model.flash ? 0.55 : 0), radius: 16)
+    .dropDestination(for: URL.self) { items, _ in
+      guard let first = items.first else { return false }
+      model.drag = false
+      model.open(first)
+      return true
+    } isTargeted: { inside in
+      model.drag = inside
+      if inside && !model.expanded { model.mode = .peek }
+      if !inside && model.mode == .peek { model.collapse() }
+    }
+    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+    .animation(morph, value: size)
+    .animation(morph, value: mode)
+    .animation(reduced ? nil : .easeInOut(duration: 0.5).repeatCount(3), value: model.flash)
+    .onChange(of: model.focusID) { _, _ in typing = true }
+    .onAppear { if model.expanded { typing = true } }
+    .onChange(of: model.mode) { _, mode in
+      if mode.expanded && model.surface.panel.isKeyWindow { typing = true }
+      if !mode.expanded { typing = false }
+    }
+    .onChange(of: model.busy) { _, busy in if !busy { resize() } }
+    .onChange(of: model.review) { _, _ in details = false }
+    .tint(.ember).preferredColorScheme(.dark).environment(\.colorScheme, .dark)
   }
   private func resize() {
     let measured = min(model.cutout.limit, height)
@@ -312,5 +323,55 @@ struct NotchView: View {
           lineWidth: contrast == .increased ? 2 : 1)
       )
       .clipShape(Capsule()).animation(reduced ? nil : .easeOut(duration: 0.16), value: typing)
+  }
+}
+
+/// A notch silhouette: concave shoulders at the top edge flowing into rounded bottom corners.
+/// Both radii animate, so the island appears to grow out of the hardware cutout.
+struct NotchShape: Shape {
+  var top: CGFloat
+  var bottom: CGFloat
+  /// Strokes use an open path so no hairline is drawn along the top edge of the screen.
+  var closed = true
+  var animatableData: AnimatablePair<CGFloat, CGFloat> {
+    get { .init(top, bottom) }
+    set {
+      top = newValue.first
+      bottom = newValue.second
+    }
+  }
+  func path(in rect: CGRect) -> Path {
+    let t = max(0, min(top, rect.width / 4))
+    let b = max(0, min(bottom, rect.height / 2, (rect.width - 2 * t) / 2))
+    var p = Path()
+    p.move(to: CGPoint(x: rect.minX, y: rect.minY))
+    p.addQuadCurve(
+      to: CGPoint(x: rect.minX + t, y: rect.minY + t), control: CGPoint(x: rect.minX + t, y: rect.minY))
+    p.addLine(to: CGPoint(x: rect.minX + t, y: rect.maxY - b))
+    p.addQuadCurve(
+      to: CGPoint(x: rect.minX + t + b, y: rect.maxY), control: CGPoint(x: rect.minX + t, y: rect.maxY))
+    p.addLine(to: CGPoint(x: rect.maxX - t - b, y: rect.maxY))
+    p.addQuadCurve(
+      to: CGPoint(x: rect.maxX - t, y: rect.maxY - b), control: CGPoint(x: rect.maxX - t, y: rect.maxY))
+    p.addLine(to: CGPoint(x: rect.maxX - t, y: rect.minY + t))
+    p.addQuadCurve(
+      to: CGPoint(x: rect.maxX, y: rect.minY), control: CGPoint(x: rect.maxX - t, y: rect.minY))
+    if closed { p.closeSubpath() }
+    return p
+  }
+}
+private struct BlurModifier: ViewModifier {
+  let radius: CGFloat
+  func body(content: Content) -> some View { content.blur(radius: radius) }
+}
+extension AnyTransition {
+  /// Content blurs and scales in slightly after the island starts growing, like system HUDs.
+  static var notchContent: AnyTransition {
+    .asymmetric(
+      insertion: .modifier(active: BlurModifier(radius: 10), identity: BlurModifier(radius: 0))
+        .combined(with: .opacity).combined(with: .scale(scale: 0.94, anchor: .top))
+        .animation(.smooth(duration: 0.34).delay(0.06)),
+      removal: .modifier(active: BlurModifier(radius: 6), identity: BlurModifier(radius: 0))
+        .combined(with: .opacity).animation(.easeOut(duration: 0.12)))
   }
 }
