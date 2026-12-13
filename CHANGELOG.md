@@ -6,19 +6,24 @@ All notable changes to Notchburn are documented here. The format follows
 
 ## [Unreleased]
 
-### Added
-- **Agent Live Activity.** `nb --activity` hooks (UserPromptSubmit, PreToolUse, PostToolUse, Stop) show what Claude is doing in the island, with a step count and timer. Each session is tracked on its own, and interrupted turns go idle. The hook adds about 8 ms per call and masks secrets it recognizes.
-- **Agent receipt.** When a turn ends, an OpenUI-rendered card shows time, steps, files changed (open in your editor), commands, approvals and dangerous commands stopped. It can be pinned or copied.
-- **Share card.** Copies a branded image of the turn for posting.
+## [0.4.0] - 2026-12-13
+
+Notchburn becomes the control room for your AI coding agent.
 
 ### Added
 - **Approve Claude Code from the notch.** `nb --ask` is a `PermissionRequest`/`PreToolUse` hook. The island shows the tool call with Allow, Deny and Terminal choices, and the decision goes back over a private, owner-only reply socket. Unanswered requests fall back to the terminal prompt after 45 s. Requests queue (up to five) and show over full-screen apps.
-- Only pointer clicks can approve or deny. Buttons arm after 0.7 s, and the collapsed panel can no longer take keyboard focus, so keystrokes meant for another app can't reach it.
-- Requests that were cut or contain hidden characters (newlines, ANSI, zero-width or bidi controls) are shown with visible markers and can only be denied or sent to the terminal. Each card re-arms when it reaches the front, and double-clicks never decide.
-- `Scripts/demo-ask.sh` sends a sample permission request (presets `safe`, `change`, `danger`, `edit`) for trying the flow or recording a demo.
-- **Risk badges.** Each request is rated SAFE, CHANGES or DANGER on device, with a plain-English reason. Danger requests glow red, play an alert and need press-and-hold.
-- **Diff preview.** Edits and writes show a red/green line diff with +/- counts.
-- **Always allow.** Saves Claude Code's suggested rule (e.g. `Bash(npm test)`) so it stops asking. Only specific allow rules for the same tool are ever saved, and never for danger.
+- **Risk badges.** Each request is rated SAFE, CHANGES or DANGER on device, with a plain-English reason. Danger requests glow red, play an alert and need press-and-hold. Ratings are conservative: anything with hidden parts is never SAFE.
+- **Diff preview.** Edits and writes show a red/green line diff with +/- counts, computed on the full edit.
+- **Always allow.** Saves Claude Code's own suggested rule (e.g. `Bash(npm test)`) so it stops asking. Only one exact allow rule for the same tool, kept on this Mac. Never wildcards, never for danger.
+- **Agent Live Activity.** `nb --activity` hooks (UserPromptSubmit, PreToolUse, PostToolUse, Stop) show what Claude is doing in the island, with a step count and timer. Each session is tracked on its own, and interrupted turns go idle. The hook adds about 8 ms per call and masks secrets it recognizes.
+- **Agent receipt.** When a turn ends, an OpenUI-rendered card shows time, steps, files changed (open in your editor), commands, approvals and dangerous commands stopped. It can be pinned or copied.
+- **Share card.** Copies a branded image of the turn for posting.
+- Demo scripts: `Scripts/demo-ask.sh` (presets `safe`, `change`, `danger`, `edit`) and `Scripts/demo-agent.sh` (a whole simulated turn).
+
+### Security
+- Only single, real pointer clicks can approve or deny, after a 0.7 s arming delay that resets whenever a card reaches the front. The collapsed panel can no longer take keyboard focus.
+- Requests that were cut or contain hidden characters (newlines, ANSI, zero-width or bidi controls) are shown with visible markers and can only be denied or sent to the terminal.
+- Every bypass found in two review rounds and a red-team round is kept as a regression test.
 
 ## [0.3.0] - 2026-12-13
 
@@ -69,6 +74,7 @@ All notable changes to Notchburn are documented here. The format follows
 
 - First public preview: notch panel, offline examples, live models, pins, file extraction and the `nb` bridge.
 
-[Unreleased]: https://github.com/alphasafal/notchburn/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/alphasafal/notchburn/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/alphasafal/notchburn/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/alphasafal/notchburn/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/alphasafal/notchburn/releases/tag/v0.2.0

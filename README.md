@@ -62,7 +62,7 @@ Answers stream in as real SwiftUI controls, rendered by the [OpenUI](https://git
 git clone https://github.com/alphasafal/notchburn.git
 cd notchburn
 swift run Notchburn          # run from source
-swift test                   # 86 checks + render snapshots
+swift test                   # 143 checks + render snapshots
 bash Scripts/package.sh      # dist/Notchburn.dmg
 ```
 

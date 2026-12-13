@@ -86,17 +86,28 @@ jobs:
       - uses: maxim-lobanov/setup-xcode@v1
         with:
           xcode-version: latest
-      - name: Require Swift 6.4 (never publish an untested build)
-        run: swift --version 2>&1 | grep -Eq 'Swift version (6\.([4-9]|[1-9][0-9])|[7-9]\.)'
+      - name: Check toolchain
+        id: toolchain
+        run: |
+          if swift --version 2>&1 | grep -Eq 'Swift version (6\.([4-9]|[1-9][0-9])|[7-9]\.)'; then
+            echo "ok=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "ok=false" >> "$GITHUB_OUTPUT"
+            echo "::warning title=Release not built here::No Xcode 27 (Swift 6.4) on this runner. Build with Scripts/package.sh on a Mac and upload the assets to the release by hand."
+          fi
       - name: Tag matches app version
         run: |
           version="v$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' Resources/Info.plist)"
           [[ "$version" == "$GITHUB_REF_NAME" ]] || { echo "Info.plist is $version but tag is $GITHUB_REF_NAME"; exit 1; }
-      - run: swift test
-      - run: bash Scripts/package.sh
+      - if: steps.toolchain.outputs.ok == 'true'
+        run: swift test
+      - if: steps.toolchain.outputs.ok == 'true'
+        run: bash Scripts/package.sh
       - name: Checksums
+        if: steps.toolchain.outputs.ok == 'true'
         run: cd dist && shasum -a 256 Notchburn.dmg Notchburn-macOS.zip > SHA256SUMS.txt
       - name: Create draft release
+        if: steps.toolchain.outputs.ok == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
