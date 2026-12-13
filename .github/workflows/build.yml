@@ -1,0 +1,25 @@
+name: Mac
+on:
+  push:
+    branches: ['**']
+    tags: ['v*']
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  mac:
+    runs-on: xcode-27
+    steps:
+      - uses: actions/checkout@v4
+      - run: swift --version
+      - run: swift test
+      - run: bash Scripts/package.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Notchburn
+          path: dist/Notchburn-macOS.zip
+      - uses: actions/upload-artifact@v4
+        if: startsWith(github.ref, 'refs/tags/')
+        with:
+          name: Notchburn-disk-image
+          path: dist/Notchburn.dmg

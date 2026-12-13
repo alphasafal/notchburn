@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>CFBundleIdentifier</key><string>in.safalgupta.Notchburn</string>
+<key>CFBundleName</key><string>Notchburn</string>
+<key>CFBundleDisplayName</key><string>Notchburn</string>
+<key>CFBundleExecutable</key><string>Notchburn</string>
+<key>CFBundleIconFile</key><string>Notchburn</string>
+<key>CFBundlePackageType</key><string>APPL</string>
+<key>CFBundleVersion</key><string>2</string>
+<key>CFBundleShortVersionString</key><string>0.2.0</string>
+<key>LSMinimumSystemVersion</key><string>14.0</string>
+<key>LSUIElement</key><true/>
+<key>NSHighResolutionCapable</key><true/>
+<key>NSCalendarsFullAccessUsageDescription</key><string>Show upcoming events in a panel you requested.</string>
+<key>NSCalendarsWriteOnlyAccessUsageDescription</key><string>Add the event you reviewed and confirmed.</string>
+<key>NSRemindersFullAccessUsageDescription</key><string>Create reminders only after you confirm each one.</string>
+<key>NSLocationUsageDescription</key><string>Calculate travel time from your Mac to a destination you approve.</string>
+<key>NSLocationWhenInUseUsageDescription</key><string>Calculate travel time from your Mac to a destination you approve.</string>
+<key>NSAppTransportSecurity</key><dict><key>NSAllowsLocalNetworking</key><true/></dict>
+</dict></plist>
