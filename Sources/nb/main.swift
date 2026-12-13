@@ -18,6 +18,12 @@ if name == "--help" || name == "-h" {
 
     Output, errors and the exit status are passed through unchanged.
 
+    Usage: nb --ask [--timeout seconds]
+      Claude Code permission hook. Shows the tool call in the island with Allow and
+      Deny buttons and prints the decision. With no answer it prints nothing, so the
+      normal terminal prompt appears:
+      "PermissionRequest": [{"matcher": "*", "hooks": [{"type": "command", "command": "nb --ask"}]}]
+
     Usage: nb --notify [message]
       Make the island glow with a message. Without a message, reads a JSON hook
       payload from stdin (Claude Code, Codex and similar agents), for example:
@@ -56,6 +62,79 @@ if name == "--notify" {
   }
   // Hooks must never fail the agent: exit 0 even if Notchburn is not running.
   Sender()?.publish("notify", String(text.prefix(280)))
+  exit(0)
+}
+if name == "--ask" {
+  // A Claude Code hook (PermissionRequest or PreToolUse): show the tool call in the island
+  // and print the user's decision. Without an answer we print nothing and exit 0, so the
+  // agent falls back to its normal prompt in the terminal. Never fails the agent.
+  var timeout = 45.0
+  if let i = arguments.firstIndex(of: "--timeout"), arguments.indices.contains(i + 1),
+    let value = Double(arguments[i + 1])
+  {
+    timeout = min(590, max(5, value))
+  }
+  var ready = pollfd(fd: STDIN_FILENO, events: Int16(POLLIN), revents: 0)
+  guard isatty(STDIN_FILENO) == 0, poll(&ready, 1, 2000) > 0,
+    let hook = try? JSONSerialization.jsonObject(
+      with: FileHandle.standardInput.readData(ofLength: 1 << 20)) as? [String: Any],
+    let tool = hook["tool_name"] as? String
+  else { exit(0) }
+  let event = hook["hook_event_name"] as? String ?? "PermissionRequest"
+  let input = hook["tool_input"] as? [String: Any] ?? [:]
+  func field(_ keys: String...) -> String? {
+    keys.lazy.compactMap { input[$0] as? String }.first { !$0.isEmpty }
+  }
+  let summary: String
+  switch tool {
+  case "Bash": summary = field("command") ?? "Run a shell command"
+  case "Edit", "MultiEdit", "Write", "Read", "NotebookEdit":
+    summary = field("file_path", "notebook_path") ?? tool
+  case "WebFetch": summary = field("url") ?? "Fetch a web page"
+  case "WebSearch": summary = field("query") ?? "Search the web"
+  default:
+    summary =
+      field("description", "command", "file_path", "url", "query", "pattern", "prompt")
+      ?? tool
+  }
+  var detail = ""
+  if let data = try? JSONSerialization.data(
+    withJSONObject: input, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes])
+  {
+    detail = String(decoding: data, as: UTF8.self)
+  }
+  let request: [String: Any] = [
+    "agent": "Claude Code", "tool": tool, "summary": String(summary.prefix(400)),
+    "detail": String(detail.prefix(3000)), "cwd": hook["cwd"] as? String ?? "",
+    "timeout": timeout,
+  ]
+  guard let sender = Sender(),
+    let body = try? JSONSerialization.data(withJSONObject: request),
+    let verdict = sender.ask(String(decoding: body, as: UTF8.self), timeout: timeout)
+  else { exit(0) }
+  let reason = "Decided in the Notchburn notch"
+  var output: [String: Any]?
+  switch (event, verdict) {
+  case ("PreToolUse", "allow"), ("PreToolUse", "deny"), ("PreToolUse", "ask"):
+    output = [
+      "hookEventName": "PreToolUse", "permissionDecision": verdict,
+      "permissionDecisionReason": reason,
+    ]
+  case (_, "allow"):
+    output = ["hookEventName": "PermissionRequest", "decision": ["behavior": "allow"]]
+  case (_, "deny"):
+    output = [
+      "hookEventName": "PermissionRequest",
+      "decision": ["behavior": "deny", "message": "The user denied this in the Notchburn notch."],
+    ]
+  default:
+    output = nil  // "ask": let the terminal prompt handle it
+  }
+  if let output,
+    let data = try? JSONSerialization.data(withJSONObject: ["hookSpecificOutput": output])
+  {
+    FileHandle.standardOutput.write(data)
+  }
   exit(0)
 }
 // Writing to a closed pipe (e.g. `nb cmd | head`) must not kill us before we report the end.

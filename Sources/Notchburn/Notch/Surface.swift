@@ -4,6 +4,8 @@ import SwiftUI
 
 enum Mode: Equatable {
   case idle, peek, prompt, answer, island
+  /// An agent is waiting for the user to allow or deny a tool call.
+  case approval
   var expanded: Bool { self == .answer || self == .prompt }
   static func rest(_ active: Bool) -> Mode { active ? .island : .idle }
 }
@@ -24,6 +26,7 @@ struct Cutout: Equatable {
     case .idle: return .init(width: width, height: height)
     case .peek: return .init(width: width + 92, height: height + 9)
     case .island: return .init(width: width + 228, height: height + 6)
+    case .approval: return .init(width: max(width + 260, 480), height: height + 134)
     case .prompt, .answer:
       return .init(width: 520, height: header + 89 + min(limit, max(1, ceil(body))))
     }
@@ -34,13 +37,14 @@ struct Cutout: Equatable {
     switch mode {
     case .idle: return 0
     case .peek, .island: return 7
-    case .prompt, .answer: return 14
+    case .prompt, .answer, .approval: return 14
     }
   }
   func corner(_ mode: Mode) -> CGFloat {
     switch mode {
     case .idle: return 12
     case .peek, .island: return 15
+    case .approval: return 24
     case .prompt, .answer: return 28
     }
   }
@@ -51,7 +55,10 @@ struct Cutout: Equatable {
   }
 }
 final class NotchPanel: NSPanel {
-  override var canBecomeKey: Bool { true }
+  /// Only the expanded panel takes keyboard focus (for its text field). Collapsed islands,
+  /// pins and permission requests never do, so keystrokes meant for another app can't land
+  /// here, and least of all on an Allow button.
+  override var canBecomeKey: Bool { Store.shared.mode.expanded }
   override var canBecomeMain: Bool { false }
   override func cancelOperation(_ sender: Any?) { Store.shared.collapse() }
 }
@@ -288,7 +295,8 @@ final class NotchPanel: NSPanel {
     }
     let cutout = Cutout(safe: display.safeAreaInsets.top, gap: gap)
     if model.cutout != cutout { model.cutout = cutout }
-    if !model.mode.expanded && display.visibleFrame == display.frame
+    // Permission requests show even over full-screen apps: an agent is blocked on them.
+    if !model.mode.expanded && model.mode != .approval && display.visibleFrame == display.frame
       && UserDefaults.standard.bool(forKey: "hideFullscreen")
     {
       panel.orderOut(nil)

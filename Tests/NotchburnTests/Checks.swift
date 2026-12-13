@@ -247,6 +247,66 @@ import SwiftUI
         && got.contains { $0.type == "end" && $0.body == "1" } && got.last?.type == "notify",
       "Bridge delivers every packet (\(got.count))")
     withExtendedLifetime(listener) {}
+    // Approvals: ask/answer round trip over a private reply socket.
+    final class Holder: @unchecked Sendable { var listener: Listener? }
+    let holder = Holder()
+    // Unix socket paths are limited to 104 bytes, so use a short folder (the real one is
+    // ~/Library/Application Support/Notchburn, about 70 bytes with the reply socket name).
+    let askFolder = URL(
+      fileURLWithPath: "/tmp/nb-" + UUID().uuidString.prefix(6), isDirectory: true)
+    defer { try? fm.removeItem(at: askFolder) }
+    holder.listener = try Listener(folder: askFolder) { p in
+      guard p.type == "ask" else { return }
+      holder.listener?.reply(to: p, p.body.contains("rm -rf") ? "deny" : "allow")
+    }
+    guard let asker = Sender(folder: askFolder) else { throw Problem("No ask sender") }
+    let verdicts = await Task.detached {
+      (
+        asker.ask(#"{"summary":"npm test"}"#, timeout: 5),
+        asker.ask(#"{"summary":"rm -rf /"}"#, timeout: 5)
+      )
+    }.value
+    try check(verdicts.0 == "allow" && verdicts.1 == "deny", "Ask round trip")
+    let outside = root.appendingPathComponent("r-evil.sock").path
+    let forged = [
+      Packet(token: "t", id: UUID(), type: "ask", body: "{}", reply: outside),
+      Packet(
+        token: "t", id: UUID(), type: "ask", body: "{}",
+        reply: askFolder.appendingPathComponent("nb.sock").path),
+      Packet(
+        token: "t", id: UUID(), type: "ask", body: "{}",
+        reply: askFolder.appendingPathComponent("../r-x.sock").path),
+    ]
+    try check(
+      forged.allSatisfy { holder.listener?.reply(to: $0, "allow") == false },
+      "Reply only to nb sockets")
+    let request = Packet(
+      token: "t", id: UUID(), type: "ask",
+      body:
+        #"{"agent":"Claude Code","tool":"Bash","summary":"npm install","cwd":"/tmp/app","timeout":1}"#
+    )
+    let parsed = Approval.parse(request)
+    try check(
+      parsed?.tool == "Bash" && parsed?.folder == "app"
+        && (parsed?.deadline.timeIntervalSinceNow ?? 0) > 4, "Approval parsing")
+    let gate = NotchStore()
+    gate.receiveAsk(request)
+    gate.collapse()
+    try check(gate.mode == .approval && gate.approvals.count == 1, "Approval stays up")
+    if let early = Approval.parse(request, now: .now.addingTimeInterval(30)) {
+      gate.approvals = [early]
+      gate.decide(early, .allow)  // not armed yet: a stray click must not approve
+      try check(gate.approvals.count == 1, "Armed delay")
+      gate.decide(early, .ask)
+    }
+    try check(gate.approvals.isEmpty && gate.mode == .idle, "Approval dismissed")
+    let keyCheck = NotchStore.shared.mode
+    NotchStore.shared.mode = .approval
+    let approvalKey = NotchStore.shared.surface.panel.canBecomeKey
+    NotchStore.shared.mode = .prompt
+    let promptKey = NotchStore.shared.surface.panel.canBecomeKey
+    NotchStore.shared.mode = keyCheck
+    try check(!approvalKey && promptKey, "Only the expanded panel takes keyboard focus")
     print("Passed", count, "checks")
   }
   static func render() async throws {

@@ -124,12 +124,12 @@ extension Store {
     case "start":
       guard let dir = p.directory, dir.hasPrefix("/") else { return }
       run = Run(id: p.id, name: p.body, directory: URL(fileURLWithPath: dir))
-      if !expanded { mode = .island }
+      if !expanded && mode != .approval { mode = .island }
     case "notify":
       let text = String(p.body.prefix(140))
       alert = text
       notice = text
-      if !expanded { mode = .island }
+      if !expanded && mode != .approval { mode = .island }
       pulse()
       alertTimer?.cancel()
       alertTimer = Task { [weak self] in
@@ -137,6 +137,8 @@ extension Store {
         guard let self, !Task.isCancelled, self.alert == text else { return }
         self.dismissAlert()
       }
+    case "ask":
+      receiveAsk(p)
     case "chunk":
       guard var r = run, r.id == p.id else { return }
       r.log = String((r.log + p.body).suffix(40000))
@@ -155,7 +157,7 @@ extension Store {
       if expanded {
         notice = "\(r.name) finished · exit \(p.body). Open it from the island or menu."
       } else {
-        mode = .island
+        if mode != .approval { mode = .island }
         pulse()
       }
     default: break

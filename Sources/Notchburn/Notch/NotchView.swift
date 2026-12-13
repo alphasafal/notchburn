@@ -41,8 +41,13 @@ struct NotchView: View {
         .fixedSize(horizontal: true, vertical: true)
         .transition(reduced ? .opacity : .notchContent)
       } else {
-        compact.padding(.horizontal, ears)
-          .transition(reduced ? .opacity : .notchContent)
+        if model.mode == .approval, let item = model.approvals.first {
+          ApprovalView(model: model, item: item).padding(.horizontal, ears).id(item.id)
+            .transition(reduced ? .opacity : .notchContent)
+        } else {
+          compact.padding(.horizontal, ears)
+            .transition(reduced ? .opacity : .notchContent)
+        }
         if model.mode == .island && model.active != nil && model.program.contains("Query(") {
           RenderedAnswer(model: model).id(model.renderID).frame(width: 480, height: 0).hidden()
             .accessibilityHidden(true)

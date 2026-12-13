@@ -5,7 +5,6 @@ Ranked by what Mac users ask for most in notch apps, and by what only a generate
 
 ## Next (0.4)
 
-- [ ] **Approve or deny agent tool calls from the notch.** A Claude Code `PreToolUse` hook through `nb --ask` shows the command with Allow/Deny buttons in the island. This needs a reply channel on the bridge.
 - [ ] **`notchburn://` URL scheme and Shortcuts actions** so any app or script can push an OpenUI Lang widget or pin.
 - [ ] **Energy budget.** Pause hidden queries and one-second timelines while the island is hidden, the screen is locked or the display sleeps. Publish idle CPU and energy numbers in the README.
 - [ ] **Auto-hide while screen sharing** and during Focus modes.
@@ -23,6 +22,10 @@ Ranked by what Mac users ask for most in notch apps, and by what only a generate
 - [ ] Packaging the SwiftUI OpenUI renderer as a reusable Swift package.
 - [ ] More test runners (Swift Testing, Go, Gradle) and concurrent `nb` runs.
 - [ ] Localization.
+
+## Done since 0.3
+
+- Approve or deny Claude Code tool calls from the notch (`nb --ask`).
 
 ## Done in 0.3
 

@@ -30,6 +30,7 @@ Every other notch app ships the same fixed widgets: music, a file tray, a calend
 | Drop a restaurant bill PDF | A split calculator with a people slider and a copy-ready message |
 | Drop a CSV | An interactive bar or line chart. Hover a point to read it |
 | Run `nb npm test` | A pass/fail summary with one-click jumps to the failing line |
+| Claude Code wants to run `npm install` | The notch asks **Allow / Deny**, so you never have to switch back to the terminal |
 | Claude Code finishes | The island glows: “Agent finished” |
 
 Answers stream in as real SwiftUI controls, rendered by the [OpenUI](https://github.com/thesysdev/openui) runtime. They are not web views or screenshots.
@@ -92,18 +93,24 @@ nb swift build     # file:line errors become "Open in editor" buttons
 
 `nb` passes stdout, stderr and the exit code through unchanged. While it runs, the island shows live progress. When it finishes, you get a ✓ or ✕ Live Activity.
 
-**Claude Code / Codex hooks.** Make the island glow when your agent stops or needs you. Add this to `~/.claude/settings.json`:
+### Approve Claude Code from the notch
+
+When Claude Code needs permission to run a command or edit a file, the island drops down with what it wants to do and **Allow / Deny** buttons. Keep working in your editor and answer with one click. Add this to `~/.claude/settings.json`:
 
 ```json
 {
   "hooks": {
-    "Stop": [{ "hooks": [{ "type": "command", "command": "nb --notify" }] }],
-    "Notification": [{ "hooks": [{ "type": "command", "command": "nb --notify" }] }]
+    "PermissionRequest": [
+      { "matcher": "*", "hooks": [{ "type": "command", "command": "nb --ask", "timeout": 60 }] }
+    ],
+    "Stop": [{ "hooks": [{ "type": "command", "command": "nb --notify" }] }]
   }
 }
 ```
 
-Any script can do the same: `nb --notify "Deploy finished 🚀"`.
+- **Safe by design.** Only a real mouse click can approve. Keystrokes never reach the island, and the buttons wait 0.7 s after appearing so a click already in flight can't land on Allow. The request shows the exact command. Hover over it to see the full input.
+- **Never blocks the agent.** If you don't answer within 45 s (`nb --ask --timeout 90` to change), if you click **Terminal**, or if Notchburn isn't running, `nb` steps aside and Claude Code shows its usual prompt.
+- Works with `PreToolUse` hooks too. The `Stop` hook makes the island glow with “Agent finished”, and any script can do the same: `nb --notify "Deploy finished 🚀"`.
 
 ## How it works
 
@@ -131,7 +138,7 @@ No telemetry. Live requests send only your question, time zone, the previous ans
 
 ## Roadmap
 
-Approve and deny agent tool calls from the notch, a `notchburn://` URL scheme and Shortcuts actions, a file shelf, Now Playing, an energy dashboard, a Homebrew cask and notarized builds. See [ROADMAP.md](ROADMAP.md) and vote with 👍 on issues.
+A `notchburn://` URL scheme and Shortcuts actions, a file shelf, Now Playing, an energy dashboard, a Homebrew cask and notarized builds. See [ROADMAP.md](ROADMAP.md) and vote with 👍 on issues.
 
 ## Contributing
 
