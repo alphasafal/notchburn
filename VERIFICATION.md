@@ -4,12 +4,12 @@ Built for arm64 with Swift 6.4.2 and the macOS 27.3 SDK on December 13, 2026. De
 
 ## Automated
 
-- `swift test` passes: **81 logic checks** and offscreen render snapshots of every island state.
+- `swift test` passes: **86 logic checks** and offscreen render snapshots of every island state.
 - New in 0.3:
   - end-to-end bridge delivery of about 30 KB of coloured, multi-byte output in order
   - single-owner bridge lock
   - UTF-8 carry across reads
-  - Jest and XCTest summary parsing
+  - Jest, XCTest and Swift Testing summary parsing, absolute file links
   - file:line detection that ignores host:port
   - IPv6 loopback
   - offline durations
@@ -24,7 +24,7 @@ Built for arm64 with Swift 6.4.2 and the macOS 27.3 SDK on December 13, 2026. De
 ## Manual smoke tests (from Terminal)
 
 - `nb sh -c 'echo out; echo err >&2; exit 3'` passes through both streams and exits 3.
-- `nb sh -c 'kill -TERM $$'` exits 143.
+- `nb sh -c 'kill -TERM $$'` exits 143. SIGINT sent to `nb` is forwarded to the child's process group (the child traps it and exits 130).
 - A pipe into `head` doesn't kill `nb`.
 - `echo '{"hook_event_name":"Stop"}' | nb --notify` exits 0 whether or not the app is running.
 

@@ -60,7 +60,7 @@ Answers stream in as real SwiftUI controls, rendered by the [OpenUI](https://git
 git clone https://github.com/alphasafal/notchburn.git
 cd notchburn
 swift run Notchburn          # run from source
-swift test                   # 81 checks + render snapshots
+swift test                   # 86 checks + render snapshots
 bash Scripts/package.sh      # dist/Notchburn.dmg
 ```
 
@@ -86,7 +86,7 @@ Needs Xcode 27 (Swift 6.4). The first build fetches OpenUI 1.3.0 and SwiftSyntax
 Install the helper from the flame menu (**Install command-line tool…**). Then prefix any command with `nb`:
 
 ```sh
-nb npm test        # Jest, Vitest, pytest, cargo, mocha and XCTest summaries
+nb npm test        # Jest, Vitest, pytest, cargo, mocha, XCTest and Swift Testing
 nb swift build     # file:line errors become "Open in editor" buttons
 ```
 

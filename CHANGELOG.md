@@ -15,6 +15,8 @@ All notable changes to Notchburn are documented here. The format follows
 - Settings: Open at login, Open when hovering the notch (click-to-open mode), and Show island on the notch display or the pointer display.
 - A hidden Edit menu, so ⌘C, ⌘V, ⌘X, ⌘A and ⌘Z work in every text field, including the API key field.
 - `nb --help`.
+- Swift Testing summaries (added to XCTest counts for mixed packages). `nb --notify` also accepts Codex's JSON argument.
+- An “Answer ready / Error” island state for answers that finish while collapsed.
 - CI with lint, build, test and packaging; a draft GitHub Release for each `v*` tag with SHA-256 checksums.
 - Community files: CONTRIBUTING, Code of Conduct, issue and PR templates, Dependabot, swift-format and EditorConfig.
 
@@ -29,7 +31,7 @@ All notable changes to Notchburn are documented here. The format follows
 
 ### Fixed
 - **Hover flicker on the notch.** Window resizes rebuilt tracking areas and caused an enter/exit loop.
-- The island was stuck on "Running" after Ctrl-C, SIGTERM or SIGPIPE in `nb`.
+- The island was stuck on "Running" after Ctrl-C, SIGTERM or SIGPIPE in `nb`. Signals are now forwarded to the child's process group.
 - Bridge output was silently dropped. macOS caps AF_UNIX datagrams at 2 KB, and multi-byte characters were split across chunks.
 - A second app instance silently took over the command bridge.
 - Alerts and file pickers opened underneath the panel.
