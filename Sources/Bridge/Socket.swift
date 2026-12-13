@@ -2,6 +2,8 @@ import Darwin
 import Foundation
 
 public struct Packet: Codable, Sendable {
+  /// Largest encoded datagram either side accepts.
+  public static let limit = 8192
   public let token: String
   public let id: UUID
   public let type: String
@@ -15,18 +17,22 @@ public struct Packet: Codable, Sendable {
     self.directory = directory
   }
   public static func check(_ bytes: Data, token: String) -> Packet? {
-    guard !token.isEmpty, bytes.count <= 8192,
+    guard !token.isEmpty, bytes.count <= limit,
       let p = try? JSONDecoder().decode(Self.self, from: bytes), p.token == token,
       ["start", "chunk", "end"].contains(p.type)
     else { return nil }
     return p
   }
 }
-enum Failure: Error { case socket }
+public enum BridgeError: Error, Equatable {
+  case socket
+  /// Another Notchburn instance already owns the bridge.
+  case busy
+}
 private func address(_ path: String, _ body: (UnsafePointer<sockaddr>, socklen_t) -> Int32) throws {
   var a = sockaddr_un()
   let bytes = Array(path.utf8) + [UInt8(0)]
-  guard bytes.count <= MemoryLayout.size(ofValue: a.sun_path) else { throw Failure.socket }
+  guard bytes.count <= MemoryLayout.size(ofValue: a.sun_path) else { throw BridgeError.socket }
   a.sun_family = sa_family_t(AF_UNIX)
   let size = socklen_t(bytes.count + 2)
   a.sun_len = UInt8(size)
@@ -34,13 +40,20 @@ private func address(_ path: String, _ body: (UnsafePointer<sockaddr>, socklen_t
   let status = withUnsafePointer(to: &a) {
     $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { body($0, size) }
   }
-  guard status == 0 else { throw Failure.socket }
+  guard status == 0 else { throw BridgeError.socket }
 }
 private let defaultFolder = FileManager.default.urls(
   for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("Notchburn")
 
-public final class Listener: Sendable {
+private func setBuffer(_ fd: Int32, _ option: Int32, _ bytes: Int32) {
+  var value = bytes
+  _ = setsockopt(fd, SOL_SOCKET, option, &value, socklen_t(MemoryLayout<Int32>.size))
+}
+
+public final class Listener: @unchecked Sendable {
   private let descriptor: Int32
+  private let lock: Int32
+  private let source: DispatchSourceRead
   public init(folder custom: URL? = nil, receive: @escaping @Sendable (Packet) -> Void) throws {
     let folder = custom ?? defaultFolder
     let socketPath = folder.appendingPathComponent("nb.sock").path
@@ -48,34 +61,59 @@ public final class Listener: Sendable {
     let fm = FileManager.default
     try fm.createDirectory(
       at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
-    guard chmod(folder.path, 0o700) == 0 else { throw Failure.socket }
+    guard chmod(folder.path, 0o700) == 0 else { throw BridgeError.socket }
+    // Only one app instance may own the bridge; a second copy must not silently steal it.
+    let lockFD = open(folder.appendingPathComponent("lock").path, O_CREAT | O_RDWR | O_CLOEXEC, 0o600)
+    guard lockFD >= 0 else { throw BridgeError.socket }
+    guard flock(lockFD, LOCK_EX | LOCK_NB) == 0 else {
+      close(lockFD)
+      throw BridgeError.busy
+    }
     let fd = socket(AF_UNIX, SOCK_DGRAM, 0)
-    guard fd >= 0 else { throw Failure.socket }
-    descriptor = fd
+    guard fd >= 0 else {
+      close(lockFD)
+      throw BridgeError.socket
+    }
     let token = UUID().uuidString + UUID().uuidString
     do {
       unlink(socketPath)
       try address(socketPath) { bind(fd, $0, $1) }
-      guard chmod(socketPath, 0o600) == 0 else { throw Failure.socket }
+      guard chmod(socketPath, 0o600) == 0 else { throw BridgeError.socket }
       try Data(token.utf8).write(to: auth, options: .atomic)
-      guard chmod(auth.path, 0o600) == 0 else { throw Failure.socket }
+      guard chmod(auth.path, 0o600) == 0 else { throw BridgeError.socket }
     } catch {
       close(fd)
+      close(lockFD)
       throw error
     }
-    DispatchQueue.global(qos: .utility).async {
-      var buffer = [UInt8](repeating: 0, count: 8193)
+    _ = fcntl(fd, F_SETFD, FD_CLOEXEC)
+    _ = fcntl(fd, F_SETFL, fcntl(fd, F_GETFL) | O_NONBLOCK)
+    // macOS defaults AF_UNIX datagram receive space to a few KB; bursts of output overflow it.
+    setBuffer(fd, SO_RCVBUF, 1 << 20)
+    descriptor = fd
+    lock = lockFD
+    source = DispatchSource.makeReadSource(
+      fileDescriptor: fd, queue: DispatchQueue(label: "notchburn.bridge", qos: .utility))
+    source.setEventHandler {
+      var buffer = [UInt8](repeating: 0, count: Packet.limit + 1)
       while true {
         let n = recv(fd, &buffer, buffer.count, 0)
         if n < 0 {
           if errno == EINTR { continue }
-          break
+          return  // EAGAIN: drained.
         }
         if let p = Packet.check(Data(buffer.prefix(n)), token: token) { receive(p) }
       }
     }
+    source.setCancelHandler {
+      close(fd)
+      unlink(socketPath)
+      flock(lockFD, LOCK_UN)
+      close(lockFD)
+    }
+    source.resume()
   }
-  deinit { close(descriptor) }
+  deinit { source.cancel() }
 }
 public final class Sender: Sendable {
   private let descriptor: Int32
@@ -99,12 +137,71 @@ public final class Sender: Sendable {
     var timeout = timeval(tv_sec: 0, tv_usec: 50000)
     setsockopt(
       fd, SOL_SOCKET, SO_SNDTIMEO, &timeout, socklen_t(MemoryLayout.size(ofValue: timeout)))
+    // The default 2 KB send buffer is also the maximum datagram size for AF_UNIX on macOS.
+    setBuffer(fd, SO_SNDBUF, Int32(Packet.limit * 2))
     _ = fcntl(fd, F_SETFD, FD_CLOEXEC)
   }
-  public func publish(_ type: String, _ body: String, directory: String? = nil) {
+  /// Encodes and sends one packet, retrying briefly if the receiver's queue is full.
+  /// Returns false if the packet is too large or could not be delivered.
+  @discardableResult
+  public func publish(_ type: String, _ body: String, directory: String? = nil) -> Bool {
     let packet = Packet(token: token, id: id, type: type, body: body, directory: directory)
-    guard let bytes = try? JSONEncoder().encode(packet), bytes.count <= 8192 else { return }
-    _ = bytes.withUnsafeBytes { send(descriptor, $0.baseAddress, $0.count, 0) }
+    guard let bytes = try? JSONEncoder().encode(packet), bytes.count <= Packet.limit else {
+      return false
+    }
+    var delay: useconds_t = 500
+    for _ in 0..<12 {
+      let sent = bytes.withUnsafeBytes { send(descriptor, $0.baseAddress, $0.count, 0) }
+      if sent == bytes.count { return true }
+      guard sent < 0, [ENOBUFS, EAGAIN, EINTR].contains(errno) else { return false }
+      usleep(delay)
+      delay = min(delay * 2, 40_000)
+    }
+    return false
+  }
+  /// Splits raw output into packets whose encoded size fits the datagram limit.
+  /// JSON escaping can grow control characters six-fold, so sizes are checked after encoding.
+  public func publishOutput(_ text: String) {
+    var rest = Substring(text)
+    while !rest.isEmpty {
+      var take = min(rest.count, 1200)
+      while take > 1 {
+        let part = String(rest.prefix(take))
+        let size = (try? JSONEncoder().encode(Packet(token: token, id: id, type: "chunk", body: part)))?.count ?? .max
+        if size <= Packet.limit { break }
+        take /= 2
+      }
+      publish("chunk", String(rest.prefix(take)))
+      rest = rest.dropFirst(take)
+    }
   }
   deinit { close(descriptor) }
+}
+
+/// Splits a byte stream into valid UTF-8 text, carrying an incomplete trailing scalar
+/// over to the next read so multi-byte characters are never cut in half.
+public struct UTF8Carry: Sendable {
+  private var pending: [UInt8] = []
+  public init() {}
+  public mutating func feed(_ bytes: Data) -> String {
+    let all = pending + [UInt8](bytes)
+    var keep = 0
+    var i = all.count - 1
+    var continuation = 0
+    while i >= 0, continuation < 3, all[i] & 0xC0 == 0x80 {
+      i -= 1
+      continuation += 1
+    }
+    if i >= 0 {
+      let lead = all[i]
+      let need = lead >= 0xF0 ? 4 : lead >= 0xE0 ? 3 : lead >= 0xC0 ? 2 : 1
+      if all.count - i < need { keep = all.count - i }
+    }
+    pending = Array(all.suffix(keep))
+    return String(decoding: all.dropLast(keep), as: UTF8.self)
+  }
+  public mutating func flush() -> String {
+    defer { pending = [] }
+    return String(decoding: pending, as: UTF8.self)
+  }
 }
