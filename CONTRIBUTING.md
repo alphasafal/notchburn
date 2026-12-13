@@ -33,7 +33,7 @@ You need Xcode 27 (Swift 6.4) on macOS 14 or later. The first build fetches Open
 2. Branch from `main`: `feat/short-name`, `fix/short-name` or `docs/short-name`.
 3. Keep commits focused and use [Conventional Commits](https://www.conventionalcommits.org):
    `feat(island): add media controls`, `fix(bridge): reject oversized packets`.
-4. Run `swift test` and `swift format lint --strict -r Sources Tests` before pushing.
+4. Run `swift test` and `swift format lint --strict -r Sources Tests` before pushing. GitHub-hosted runners don't ship Xcode 27 yet, so CI skips build and tests (with a warning) until they do. Your local `swift test` run is the gate.
 5. Add a line under **Unreleased** in `CHANGELOG.md`.
 6. Open a pull request. UI changes need a short screen recording.
 
