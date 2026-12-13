@@ -124,7 +124,7 @@ With the `nb --activity` hooks, the island shows what Claude is doing right now,
 
 - **Safe by design.** Only a single, real mouse click can approve. Keystrokes never reach the island. Each card waits 0.7 s after it reaches the front, so a click aimed at the previous one can't land on Allow. You see the exact command, not the agent's description of it. Hidden characters are shown, and anything cut or disguised can only be denied or sent to the terminal.
 - **Always allow is narrow.** It only saves Claude Code's own suggestion for a specific rule like `Bash(npm test)`. It never saves a whole tool, a permission-mode change or new directories.
-- **Try it without an agent:** `bash Scripts/demo-ask.sh safe`, or `change`, `danger`, `edit`, or any command in quotes.
+- **Try it without an agent:** `bash Scripts/demo-ask.sh safe`, or `change`, `danger`, `edit`, or any command in quotes. `bash Scripts/demo-agent.sh` plays a whole simulated turn: Live Activity, a dangerous request, then the receipt.
 - **Never blocks the agent.** If you don't answer within 45 s (`nb --ask --timeout 90` to change), if you click **Terminal**, or if Notchburn isn't running, `nb` steps aside and Claude Code shows its usual prompt.
 - Works with `PreToolUse` hooks too. The `Stop` hook makes the island glow with “Agent finished”, and any script can do the same: `nb --notify "Deploy finished 🚀"`.
 
