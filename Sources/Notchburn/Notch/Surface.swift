@@ -26,7 +26,9 @@ struct Cutout: Equatable {
     case .idle: return .init(width: width, height: height)
     case .peek: return .init(width: width + 92, height: height + 9)
     case .island: return .init(width: width + 228, height: height + 6)
-    case .approval: return .init(width: max(width + 260, 480), height: height + 134)
+    // For approvals, `body` is the extra height of a diff preview (0 without one).
+    // For approvals, `body` is the measured height of the card's content.
+    case .approval: return .init(width: 520, height: height + 18 + min(max(body, 100), 380))
     case .prompt, .answer:
       return .init(width: 520, height: header + 89 + min(limit, max(1, ceil(body))))
     }
@@ -218,7 +220,7 @@ final class NotchPanel: NSPanel {
   }
   /// The island's current on-screen rectangle (screen coordinates, origin bottom-left).
   func interactiveRect(_ model: Store) -> CGRect {
-    let s = model.cutout.outer(model.mode, body: model.bodyHeight)
+    let s = model.cutout.outer(model.mode, body: model.shapeBody)
     return CGRect(
       x: frame.midX - s.width / 2, y: frame.maxY - s.height, width: s.width, height: s.height)
   }

@@ -101,27 +101,89 @@ if name == "--ask" {
   case "WebSearch": summary = field("query") ?? detail
   default: summary = detail.isEmpty ? tool : detail
   }
-  guard let sender = Sender() else { exit(0) }
-  // Fit the request into one datagram by its encoded size. Anything cut is flagged, and the
-  // app then refuses to allow it from the notch (only Deny or the terminal).
+  // Structured fields let the app rate the risk and preview the change.
+  let command = tool == "Bash" ? field("command") : nil
+  // Read/Edit/Write use file_path; Grep, Glob and LS use path (Glob may only have a pattern).
+  let file =
+    field("file_path", "notebook_path", "path") ?? (tool == "Glob" ? field("pattern") : nil)
+  let url = field("url")
+  // The diff is made here, on the full edit, before anything is cut to fit the datagram.
+  var diff: LineDiff?
+  switch tool {
+  case "Edit": diff = LineDiff.make(old: field("old_string") ?? "", new: field("new_string") ?? "")
+  case "Write": diff = LineDiff.make(old: "", new: field("content") ?? "")
+  case "MultiEdit":
+    let edits = input["edits"] as? [[String: Any]] ?? []
+    diff = LineDiff.make(
+      old: edits.compactMap { $0["old_string"] as? String }.joined(separator: "\n"),
+      new: edits.compactMap { $0["new_string"] as? String }.joined(separator: "\n"))
+  default: break
+  }
+  // "Always allow": only ever echo one of Claude Code's own suggestions, and only when it is a
+  // single, exact allow rule for this tool, kept on this Mac (never a whole tool, a wildcard
+  // or prefix rule, a mode change, new directories, or the shared project settings file).
+  var always: [String: Any]?
+  var alwaysRule = ""
+  var alwaysSession = false
+  for entry in hook["permission_suggestions"] as? [[String: Any]] ?? [] {
+    guard entry["type"] as? String == "addRules", entry["behavior"] as? String == "allow",
+      let destination = entry["destination"] as? String,
+      ["session", "localSettings"].contains(destination),
+      let rules = entry["rules"] as? [[String: Any]], rules.count == 1,
+      rules[0]["toolName"] as? String == tool,
+      let content = rules[0]["ruleContent"] as? String, !content.isEmpty, content.count <= 200,
+      !content.contains("*"), !content.contains("\n")
+    else { continue }
+    always = entry
+    alwaysRule = content
+    alwaysSession = destination == "session"
+    break
+  }
+  // NB_BRIDGE_DIR points at another bridge folder (used by the test suite).
+  let bridge = ProcessInfo.processInfo.environment["NB_BRIDGE_DIR"].map { URL(fileURLWithPath: $0) }
+  guard let sender = Sender(folder: bridge) else { exit(0) }
+  // Fit the request into one datagram by its encoded size. Cutting the tooltip or the diff
+  // preview is fine; cutting the command itself marks the request unsafe, and the app then
+  // refuses to allow it from the notch (only Deny or the terminal).
   var shownSummary = summary
   var shownDetail = String(detail.prefix(3000))
-  var truncated = shownDetail.count < detail.count
+  var diffLines =
+    diff.map { Array($0.wire.prefix(120)).map { [$0[0], String($0[1].prefix(400))] } } ?? []
+  var diffCut = (diff?.partial ?? false) || (diff.map { $0.lines.count > 120 } ?? false)
+  var truncated = false
   func encode() -> String? {
-    let request: [String: Any] = [
+    var request: [String: Any] = [
       "agent": "Claude Code", "tool": tool, "summary": shownSummary, "detail": shownDetail,
       "cwd": hook["cwd"] as? String ?? "", "timeout": timeout, "truncated": truncated,
     ]
+    if let command {
+      request["command"] = command.count <= shownSummary.count ? command : shownSummary
+    }
+    if let file { request["file"] = file }
+    if let url { request["url"] = url }
+    if let diff {
+      request["diff"] = diffLines
+      request["added"] = diff.added
+      request["removed"] = diff.removed
+      request["diff_cut"] = diffCut
+      request["write"] = tool == "Write"
+    }
+    if always != nil {
+      request["always_rule"] = alwaysRule
+      request["always_session"] = alwaysSession
+    }
     return (try? JSONSerialization.data(withJSONObject: request, options: .withoutEscapingSlashes))
       .map { String(decoding: $0, as: UTF8.self) }
   }
   var body = encode()
   while let current = body, !sender.fits(ask: current) {
-    truncated = true
     if !shownDetail.isEmpty {
-      shownDetail = String(shownDetail.prefix(shownDetail.count / 2))
-      if shownDetail.count < 64 { shownDetail = "" }
+      shownDetail = shownDetail.count < 128 ? "" : String(shownDetail.prefix(shownDetail.count / 2))
+    } else if diffLines.count > 4 {
+      diffCut = true
+      diffLines = Array(diffLines.prefix(diffLines.count / 2))  // drop whole lines from the end
     } else if shownSummary.count > 64 {
+      truncated = true
       shownSummary = String(shownSummary.prefix(shownSummary.count / 2)) + " …(cut)"
     } else {
       body = nil
@@ -153,6 +215,12 @@ if name == "--ask" {
     ]
   case (_, "allow"):
     output = ["hookEventName": "PermissionRequest", "decision": ["behavior": "allow"]]
+  case ("PermissionRequest", "always") where always != nil:
+    // Echo Claude Code's own suggestion back, as documented, to save the allow rule.
+    output = [
+      "hookEventName": "PermissionRequest",
+      "decision": ["behavior": "allow", "updatedPermissions": [always!]],
+    ]
   case (_, "deny"):
     output = [
       "hookEventName": "PermissionRequest",

@@ -95,7 +95,13 @@ nb swift build     # file:line errors become "Open in editor" buttons
 
 ### Approve Claude Code from the notch
 
-When Claude Code needs permission to run a command or edit a file, the island drops down with what it wants to do and **Allow / Deny** buttons. Keep working in your editor and answer with one click. Add this to `~/.claude/settings.json`:
+When Claude Code needs permission to run a command or edit a file, the island drops down and tells you, in plain English, what's about to happen:
+
+- 🟢 **SAFE**, e.g. *Runs your checks or tests*. One click to allow, or **Always allow “npm test”** so it never asks again.
+- 🟠 **CHANGES**, e.g. *Adds left-pad to your project*. For file edits you see a **red/green diff** of the exact change before you decide.
+- 🔴 **DANGER**, e.g. ***Deletes “old-site” and everything inside it***. The notch glows red, plays an alert, and Allow becomes **Hold to allow**. Danger is never allowed permanently.
+
+Ratings are made on your Mac by fixed rules, instantly and privately, with no AI call. They're deliberately cautious. A command is only green when every part of it can be read and is known not to change anything. Anything with hidden parts (`$(…)`, variables, escapes) is never green. Ratings are guidance to help you decide, not a sandbox: you're still the one who approves. Add this to `~/.claude/settings.json`:
 
 ```json
 {
@@ -109,7 +115,8 @@ When Claude Code needs permission to run a command or edit a file, the island dr
 ```
 
 - **Safe by design.** Only a single, real mouse click can approve. Keystrokes never reach the island. Each card waits 0.7 s after it reaches the front, so a click aimed at the previous one can't land on Allow. You see the exact command, not the agent's description of it. Hidden characters are shown, and anything cut or disguised can only be denied or sent to the terminal.
-- **Try it without an agent:** `bash Scripts/demo-ask.sh "npm install left-pad"`.
+- **Always allow is narrow.** It only saves Claude Code's own suggestion for a specific rule like `Bash(npm test)`. It never saves a whole tool, a permission-mode change or new directories.
+- **Try it without an agent:** `bash Scripts/demo-ask.sh safe`, or `change`, `danger`, `edit`, or any command in quotes.
 - **Never blocks the agent.** If you don't answer within 45 s (`nb --ask --timeout 90` to change), if you click **Terminal**, or if Notchburn isn't running, `nb` steps aside and Claude Code shows its usual prompt.
 - Works with `PreToolUse` hooks too. The `Stop` hook makes the island glow with “Agent finished”, and any script can do the same: `nb --notify "Deploy finished 🚀"`.
 
