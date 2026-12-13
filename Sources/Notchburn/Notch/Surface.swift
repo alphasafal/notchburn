@@ -108,50 +108,50 @@ final class NotchPanel: NSPanel {
     if let m = NSEvent.addLocalMonitorForEvents(
       matching: [.keyDown, .leftMouseDown, .scrollWheel, .mouseMoved, .leftMouseDragged],
       handler: { [weak self] event in
-          guard let self else { return event }
-          if event.type == .mouseMoved || event.type == .leftMouseDragged {
-            self.track()
-            return event
-          }
-          if event.window === self.panel {
-            if event.type == .keyDown {
-              // Let Esc cancel an input-method composition (e.g. Japanese) instead of closing.
-              if event.keyCode == 53, let editor = self.panel.firstResponder as? NSTextView,
-                editor.hasMarkedText()
-              {
-                return event
-              }
-              if event.keyCode == 53 {
-                model.collapse()
-                return nil
-              }
-              if event.modifierFlags.intersection(.deviceIndependentFlagsMask) == .command {
-                switch event.charactersIgnoringModifiers {
-                case "q":
-                  NSApp.terminate(nil)
-                  return nil
-                case ",":
-                  model.openSettings?()
-                  return nil
-                case "n":
-                  model.clear()
-                  return nil
-                case "[":
-                  model.back()
-                  return nil
-                default: break
-                }
-              }
-            } else if event.type == .scrollWheel, model.mode == .island,
-              abs(event.scrollingDeltaX) > 3
+        guard let self else { return event }
+        if event.type == .mouseMoved || event.type == .leftMouseDragged {
+          self.track()
+          return event
+        }
+        if event.window === self.panel {
+          if event.type == .keyDown {
+            // Let Esc cancel an input-method composition (e.g. Japanese) instead of closing.
+            if event.keyCode == 53, let editor = self.panel.firstResponder as? NSTextView,
+              editor.hasMarkedText()
             {
-              model.cycle(throttle: true)
+              return event
+            }
+            if event.keyCode == 53 {
+              model.collapse()
               return nil
             }
-          } else if event.type == .leftMouseDown && !model.confirming {
-            model.collapse()
+            if event.modifierFlags.intersection(.deviceIndependentFlagsMask) == .command {
+              switch event.charactersIgnoringModifiers {
+              case "q":
+                NSApp.terminate(nil)
+                return nil
+              case ",":
+                model.openSettings?()
+                return nil
+              case "n":
+                model.clear()
+                return nil
+              case "[":
+                model.back()
+                return nil
+              default: break
+              }
+            }
+          } else if event.type == .scrollWheel, model.mode == .island,
+            abs(event.scrollingDeltaX) > 3
+          {
+            model.cycle(throttle: true)
+            return nil
           }
-          return event
+        } else if event.type == .leftMouseDown && !model.confirming {
+          model.collapse()
+        }
+        return event
       })
     {
       observers.append(m)
@@ -206,7 +206,8 @@ final class NotchPanel: NSPanel {
   /// The island's current on-screen rectangle (screen coordinates, origin bottom-left).
   func interactiveRect(_ model: Store) -> CGRect {
     let s = model.cutout.outer(model.mode, body: model.bodyHeight)
-    return CGRect(x: frame.midX - s.width / 2, y: frame.maxY - s.height, width: s.width, height: s.height)
+    return CGRect(
+      x: frame.midX - s.width / 2, y: frame.maxY - s.height, width: s.width, height: s.height)
   }
   /// Decide hover and click-through purely from geometry. Called on every pointer move.
   func track() {

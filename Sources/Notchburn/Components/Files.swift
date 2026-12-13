@@ -82,7 +82,8 @@ enum Money {
   }
   var body: some View {
     VStack(spacing: 12) {
-      if let i = numeric.first(where: { headers[$0] == column }) ?? numeric.first(where: { $0 != 0 })
+      if let i = numeric.first(where: { headers[$0] == column }) ?? numeric.first(where: { $0 != 0 }
+      )
         ?? numeric.first
       {
         let pairs = rows.prefix(500).compactMap { row -> (String, Double)? in

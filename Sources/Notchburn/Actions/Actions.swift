@@ -39,12 +39,18 @@ extension Store {
   /// is previewed first, so a friendly label cannot hide a pasted command.
   func copy(_ text: String, untrusted: Bool = false) {
     let clean = String(
-      text.unicodeScalars.filter { $0 == "\n" || $0 == "\t" || !CharacterSet.controlCharacters.contains($0) })
-      .trimmingCharacters(in: .whitespacesAndNewlines)
+      text.unicodeScalars.filter {
+        $0 == "\n" || $0 == "\t" || !CharacterSet.controlCharacters.contains($0)
+      }
+    )
+    .trimmingCharacters(in: .whitespacesAndNewlines)
     let preview = clean.count > 64 ? clean.prefix(64) + "…" : clean[...]
     let risky =
-      clean.contains("\n") || clean.range(of: #"(\$\(|`|\|\s*(sh|bash|zsh)\b|curl |sudo |rm -)"#, options: .regularExpression) != nil
-    if untrusted && risky && !confirm("Copy this text?", String(clean.prefix(600)), button: "Copy") {
+      clean.contains("\n")
+      || clean.range(
+        of: #"(\$\(|`|\|\s*(sh|bash|zsh)\b|curl |sudo |rm -)"#, options: .regularExpression) != nil
+    if untrusted && risky && !confirm("Copy this text?", String(clean.prefix(600)), button: "Copy")
+    {
       return
     }
     NSPasteboard.general.clearContents()
@@ -169,7 +175,9 @@ extension Store {
     let user = home.appendingPathComponent(".local/bin")
     let folder = fm.isWritableFile(atPath: system.path) ? system : user
     let dest = folder.appendingPathComponent("nb")
-    guard confirm("Install command-line tool?", "Link \(dest.path) to \(tool.path).") else { return }
+    guard confirm("Install command-line tool?", "Link \(dest.path) to \(tool.path).") else {
+      return
+    }
     do {
       try fm.createDirectory(at: folder, withIntermediateDirectories: true)
       if let existing = try? fm.destinationOfSymbolicLink(atPath: dest.path) {

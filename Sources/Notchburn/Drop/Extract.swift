@@ -78,7 +78,8 @@ struct Extract: Sendable {
   static func number(_ string: String) -> Double? {
     var s = string.trimmingCharacters(in: CharacterSet(charactersIn: "₹$€£¥ \t\n\r"))
     for prefix in ["INR", "RS", "USD", "EUR", "GBP"] where s.uppercased().hasPrefix(prefix) {
-      s = String(s.dropFirst(prefix.count)).trimmingCharacters(in: CharacterSet(charactersIn: ".: "))
+      s = String(s.dropFirst(prefix.count)).trimmingCharacters(
+        in: CharacterSet(charactersIn: ".: "))
     }
     let comma = s.lastIndex(of: ",")
     let dot = s.lastIndex(of: ".")
@@ -146,7 +147,8 @@ struct Extract: Sendable {
     for (label, rank) in labels {
       guard
         let re = try? NSRegularExpression(
-          pattern: #"(?i)\b(?:"# + label + #")\b[^\d\n]{0,24}\n?[^\d\n]{0,8}([0-9][0-9.,]*[0-9]|[0-9])"#)
+          pattern: #"(?i)\b(?:"# + label
+            + #")\b[^\d\n]{0,24}\n?[^\d\n]{0,8}([0-9][0-9.,]*[0-9]|[0-9])"#)
       else { continue }
       for m in re.matches(in: text, range: NSRange(text.startIndex..., in: text)) {
         guard let r = Range(m.range(at: 1), in: text), let value = Self.number(String(text[r])),

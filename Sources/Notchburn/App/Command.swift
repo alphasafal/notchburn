@@ -33,10 +33,13 @@ struct Run {
       let regex = try? NSRegularExpression(
         pattern: "(?i)(?:([0-9]{1,8}) +" + term + "\\b|(?:# +)?" + term + "[: ]+([0-9]{1,8}))")
       guard
-        let match = regex?.matches(in: source, range: NSRange(source.startIndex..., in: source)).last
+        let match = regex?.matches(in: source, range: NSRange(source.startIndex..., in: source))
+          .last
       else { return text == nil && summary != clean ? count(term, in: clean) : nil }
-      return [1, 2].compactMap { Range(match.range(at: $0), in: source).flatMap { Int(source[$0]) } }
-        .first
+      return [1, 2].compactMap {
+        Range(match.range(at: $0), in: source).flatMap { Int(source[$0]) }
+      }
+      .first
     }
     // XCTest: "Executed 12 tests, with 1 failure"
     func xctest() -> (Int, Int)? {
@@ -69,7 +72,9 @@ struct Run {
     }
     // file:line locations, but not URLs or host:port pairs such as 192.168.1.5:5173.
     let re = try? NSRegularExpression(
-      pattern: #"(?<![:/\w])((?:[A-Za-z0-9_@.-]+/)*[A-Za-z0-9_@-][A-Za-z0-9_@.-]*\.[A-Za-z][A-Za-z0-9]{0,9}):([0-9]{1,7})\b"#)
+      pattern:
+        #"(?<![:/\w])((?:[A-Za-z0-9_@.-]+/)*[A-Za-z0-9_@-][A-Za-z0-9_@.-]*\.[A-Za-z][A-Za-z0-9]{0,9}):([0-9]{1,7})\b"#
+    )
     var seen = Set<String>()
     for line in lines where seen.count < 8 {
       guard let m = re?.firstMatch(in: line, range: NSRange(line.startIndex..., in: line)),

@@ -52,8 +52,9 @@ enum Examples {
   }
   static func match(_ question: String) -> String? {
     let q = question.lowercased()
-    if let seconds = duration(q), q.contains("timer") || q.contains("focus") || q.contains("min")
-      || q.contains("sec") || q.contains("hour") || q.hasSuffix("m") || q.hasSuffix("s")
+    if let seconds = duration(q),
+      q.contains("timer") || q.contains("focus") || q.contains("min")
+        || q.contains("sec") || q.contains("hour") || q.hasSuffix("m") || q.hasSuffix("s")
     {
       let label = q.contains("focus") ? "Focus" : q.contains("break") ? "Break" : "Timer"
       return timer(max(1, seconds), label: label)

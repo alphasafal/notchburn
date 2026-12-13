@@ -63,7 +63,8 @@ public final class Listener: @unchecked Sendable {
       at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
     guard chmod(folder.path, 0o700) == 0 else { throw BridgeError.socket }
     // Only one app instance may own the bridge; a second copy must not silently steal it.
-    let lockFD = open(folder.appendingPathComponent("lock").path, O_CREAT | O_RDWR | O_CLOEXEC, 0o600)
+    let lockFD = open(
+      folder.appendingPathComponent("lock").path, O_CREAT | O_RDWR | O_CLOEXEC, 0o600)
     guard lockFD >= 0 else { throw BridgeError.socket }
     guard flock(lockFD, LOCK_EX | LOCK_NB) == 0 else {
       close(lockFD)

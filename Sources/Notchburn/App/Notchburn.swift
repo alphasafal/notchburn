@@ -39,7 +39,9 @@ import SwiftUI
     let main = NSMenu()
     let appItem = NSMenuItem()
     let app = NSMenu()
-    app.addItem(withTitle: "Quit Notchburn", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+    app.addItem(
+      withTitle: "Quit Notchburn", action: #selector(NSApplication.terminate(_:)),
+      keyEquivalent: "q")
     appItem.submenu = app
     main.addItem(appItem)
     let editItem = NSMenuItem()
@@ -51,12 +53,14 @@ import SwiftUI
     edit.addItem(withTitle: "Cut", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
     edit.addItem(withTitle: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
     edit.addItem(withTitle: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
-    edit.addItem(withTitle: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+    edit.addItem(
+      withTitle: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
     editItem.submenu = edit
     main.addItem(editItem)
     let windowItem = NSMenuItem()
     let window = NSMenu(title: "Window")
-    window.addItem(withTitle: "Close", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
+    window.addItem(
+      withTitle: "Close", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
     windowItem.submenu = window
     main.addItem(windowItem)
     return main
@@ -201,7 +205,11 @@ struct Preferences: View {
         }.onChange(of: followPointer) { _, _ in model.surface.position(model) }
         Toggle("Open at login", isOn: $login).onChange(of: login) { _, on in
           do {
-            if on { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }
+            if on {
+              try SMAppService.mainApp.register()
+            } else {
+              try SMAppService.mainApp.unregister()
+            }
           } catch {
             message = "Couldn’t change login item. Move Notchburn to Applications first."
             login = SMAppService.mainApp.status == .enabled

@@ -179,7 +179,8 @@ struct Turn {
   func scheduleAlarm() {
     alarm?.cancel()
     alarm = nil
-    guard let date = target, paused == nil, date > .now, date.timeIntervalSinceNow < 2_678_400 else {
+    guard let date = target, paused == nil, date > .now, date.timeIntervalSinceNow < 2_678_400
+    else {
       return
     }
     alarm = Task { [weak self] in
@@ -380,7 +381,9 @@ struct Turn {
     guard !q.isEmpty || file != nil else { return }
     // Field values can hold data copied from local-only tools (calendar, location, files),
     // so they are only sent back when the previous answer used none of them.
-    let local = ["\"calendar\"", "\"eta\"", "\"file\"", "\"system\""].contains { program.contains($0) }
+    let local = ["\"calendar\"", "\"eta\"", "\"file\"", "\"system\""].contains {
+      program.contains($0)
+    }
     let previous =
       cwd == nil && !offline && !program.isEmpty
       ? String(program.prefix(6000)) + (local ? "" : "\n" + fields.json.prefix(2500)) : ""
