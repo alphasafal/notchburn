@@ -1,23 +1,32 @@
 import Foundation
 
 /// A compact line diff for previewing an agent's file edit in the island.
-struct LineDiff: Equatable {
-  enum Kind: Equatable { case same, added, removed, gap }
-  struct Line: Equatable {
-    var kind: Kind
-    var text: String
+public struct LineDiff: Equatable, Sendable {
+  public enum Kind: String, Equatable, Sendable { case same, added, removed, gap }
+  public struct Line: Equatable, Sendable {
+    public var kind: Kind
+    public var text: String
+    public init(kind: Kind, text: String) {
+      self.kind = kind
+      self.text = text
+    }
   }
-  var lines: [Line]
-  var added: Int
-  var removed: Int
+  public var lines: [Line]
+  public var added: Int
+  public var removed: Int
   /// True when the inputs were too large to diff completely.
-  var partial: Bool
-  /// Height of the preview: fits up to seven lines, then scrolls.
-  var height: CGFloat { CGFloat(min(max(lines.count, 1), 7)) * 16 + 6 }
+  public var partial: Bool
+  public init(lines: [Line], added: Int, removed: Int, partial: Bool) {
+    self.lines = lines
+    self.added = added
+    self.removed = removed
+    self.partial = partial
+  }
 
   /// Diffs two texts line by line (longest common subsequence), keeping `context` unchanged
   /// lines around each change and collapsing the rest into gaps.
-  static func make(old: String, new: String, context: Int = 1, limit: Int = 400) -> LineDiff {
+  public static func make(old: String, new: String, context: Int = 1, limit: Int = 400) -> LineDiff
+  {
     let a = old.isEmpty ? [] : old.components(separatedBy: "\n")
     let b = new.isEmpty ? [] : new.components(separatedBy: "\n")
     let partial = a.count > limit || b.count > limit
@@ -41,12 +50,12 @@ struct LineDiff: Equatable {
         raw.append(Line(kind: .same, text: x[i]))
         i += 1
         j += 1
-      } else if j < y.count, i == x.count || table[i][j + 1] >= table[i + 1][j] {
-        raw.append(Line(kind: .added, text: y[j]))
-        j += 1
-      } else {
+      } else if i < x.count, j == y.count || table[i + 1][j] >= table[i][j + 1] {
         raw.append(Line(kind: .removed, text: x[i]))
         i += 1
+      } else {
+        raw.append(Line(kind: .added, text: y[j]))
+        j += 1
       }
     }
     // Keep changes plus context; fold long unchanged runs into a single gap marker.
@@ -69,5 +78,26 @@ struct LineDiff: Equatable {
     return LineDiff(
       lines: out, added: raw.filter { $0.kind == .added }.count,
       removed: raw.filter { $0.kind == .removed }.count, partial: partial)
+  }
+}
+
+extension LineDiff {
+  /// Wire form for `nb --ask`: [["+", text], ["-", text], [" ", text], ["~", ""]].
+  public var wire: [[String]] {
+    lines.map { line in
+      [
+        line.kind == .added ? "+" : line.kind == .removed ? "-" : line.kind == .gap ? "~" : " ",
+        line.text,
+      ]
+    }
+  }
+  public init(wire: [[String]], added: Int, removed: Int, partial: Bool) {
+    self.init(
+      lines: wire.compactMap { pair in
+        guard pair.count == 2 else { return nil }
+        let kind: Kind =
+          pair[0] == "+" ? .added : pair[0] == "-" ? .removed : pair[0] == "~" ? .gap : .same
+        return Line(kind: kind, text: pair[1])
+      }, added: added, removed: removed, partial: partial)
   }
 }

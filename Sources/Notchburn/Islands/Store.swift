@@ -86,8 +86,10 @@ struct Turn {
   @ObservationIgnored var modeBeforeApproval = Mode.idle
   @ObservationIgnored var focusBeforeApproval = false
   /// The height input for the island shape: answer height, or a diff preview's height.
+  /// Measured height of the permission card's content, so the island always fits it.
+  var approvalHeight: CGFloat = 150
   var shapeBody: CGFloat {
-    mode == .approval ? (approvals.first?.diff.map { $0.height - 40 } ?? 0) : bodyHeight
+    mode == .approval ? approvalHeight : bodyHeight
   }
   @ObservationIgnored var alertTimer: Task<Void, Never>?
   /// The app that was in front before a dialog activated us, to hand focus back afterwards.

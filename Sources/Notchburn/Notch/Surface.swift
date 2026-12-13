@@ -27,7 +27,8 @@ struct Cutout: Equatable {
     case .peek: return .init(width: width + 92, height: height + 9)
     case .island: return .init(width: width + 228, height: height + 6)
     // For approvals, `body` is the extra height of a diff preview (0 without one).
-    case .approval: return .init(width: 520, height: height + 172 + min(max(0, body), 120))
+    // For approvals, `body` is the measured height of the card's content.
+    case .approval: return .init(width: 520, height: height + 18 + min(max(body, 100), 380))
     case .prompt, .answer:
       return .init(width: 520, height: header + 89 + min(limit, max(1, ceil(body))))
     }

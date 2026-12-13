@@ -50,12 +50,14 @@ struct Approval: Identifiable {
     let command = text("command")
     let file = text("file")
     let risk = Risk.assess(tool: tool, command: command, file: file, url: text("url"))
+    // nb diffs the full edit; the app only shows the lines it was sent.
     var diff: LineDiff?
-    if obj["old"] != nil || obj["new"] != nil {
-      var d = LineDiff.make(old: obj["old"] as? String ?? "", new: obj["new"] as? String ?? "")
-      d.partial = d.partial || (obj["preview_cut"] as? Bool ?? false)
+    if let wire = obj["diff"] as? [[String]] {
+      var d = LineDiff(
+        wire: Array(wire.prefix(120)), added: obj["added"] as? Int ?? 0,
+        removed: obj["removed"] as? Int ?? 0, partial: obj["diff_cut"] as? Bool ?? false)
       d.lines = d.lines.map {
-        LineDiff.Line(kind: $0.kind, text: reveal(String($0.text.prefix(300))).0)
+        LineDiff.Line(kind: $0.kind, text: reveal(String($0.text.prefix(400))).0)
       }
       diff = d
     }
@@ -71,9 +73,13 @@ struct Approval: Identifiable {
       deadline: now.addingTimeInterval(timeout - 1),
       unsafe: unsafe, risk: risk, diff: diff, replaces: obj["write"] as? Bool ?? false,
       file: file.map { URL(fileURLWithPath: $0).lastPathComponent },
-      // Never offer a permanent rule for risky or disguised requests.
-      alwaysLabel: unsafe || risk.level == .danger
-        ? nil : text("always").map { String($0.prefix(120)) },
+      // Never offer a permanent rule for risky, disguised or hard-to-read requests.
+      alwaysLabel: unsafe || risk.level == .danger || risk.opaque
+        ? nil
+        : text("always_rule").flatMap { rule in
+          rule.count <= 120 && !reveal(rule).1
+            ? "“\(rule)”" + ((obj["always_session"] as? Bool ?? false) ? " this session" : "") : nil
+        },
       armed: now.addingTimeInterval(arming))
   }
   /// Replaces characters that render invisibly or reorder text (newlines, tabs, ANSI escapes,
@@ -102,11 +108,6 @@ struct Approval: Identifiable {
       }
     }
     return (out, found)
-  }
-  /// "Bash(npm test)" → "npm test", for a compact button label.
-  static func ruleText(_ rule: String) -> String {
-    guard let open = rule.firstIndex(of: "("), rule.hasSuffix(")") else { return rule }
-    return String(rule[rule.index(after: open)..<rule.index(before: rule.endIndex)])
   }
   /// The safety gate for Allow and Deny: only the front card, only after it has been armed,
   /// and only a single real pointer click (or an assistive-technology press).
@@ -140,12 +141,11 @@ extension Store {
       focusBeforeApproval = surface.panel.isKeyWindow
       mode = .approval
     }
-    NSSound(named: "Tink")?.play()
+    NSSound(named: item.risk.level == .danger ? "Sosumi" : "Tink")?.play()
     pulse()
     AccessibilityNotification.Announcement(
       "\(item.risk.level == .danger ? "Warning. " : "")\(item.agent): \(item.risk.reason)"
     ).post()
-    if item.risk.level == .danger { NSSound(named: "Sosumi")?.play() }
     let id = item.id
     Task { [weak self] in
       try? await Task.sleep(for: .seconds(max(0, item.deadline.timeIntervalSinceNow)))
@@ -262,7 +262,7 @@ struct ApprovalView: View {
             Button {
               model.decide(item, .always)
             } label: {
-              Label("Always allow “\(Approval.ruleText(rule))”", systemImage: "checkmark.seal")
+              Label("Always allow \(rule)", systemImage: "checkmark.seal")
                 .lineLimit(1).truncationMode(.middle)
             }
             .buttonStyle(.plain).font(.caption.weight(.medium)).foregroundStyle(.secondary)
@@ -280,7 +280,7 @@ struct ApprovalView: View {
             .buttonStyle(.bordered).controlSize(.regular).disabled(!armed)
             .accessibilityAction { model.decide(item, .deny, accessibility: true) }
           if item.risk.level == .danger {
-            HoldToAllow(tint: tint, enabled: armed && !item.unsafe) {
+            HoldToAllow(tint: tint, enabled: armed && !item.unsafe, hint: "Runs: \(item.summary)") {
               model.decide(item, .allow, held: true)
             }
             .accessibilityAction { model.decide(item, .allow, accessibility: true) }
@@ -294,6 +294,13 @@ struct ApprovalView: View {
         // Keyboard focus could let Return or Space approve while typing elsewhere.
         .focusable(false).focusEffectDisabled()
       }
+      // Measure the natural height so the island grows to fit, never clipping the buttons.
+      .fixedSize(horizontal: false, vertical: true)
+      .onGeometryChange(for: CGFloat.self) {
+        ceil($0.size.height)
+      } action: { height in
+        if abs(model.approvalHeight - height) >= 1 { model.approvalHeight = height }
+      }
       .padding(.horizontal, 16).padding(.top, model.cutout.height + 6).padding(.bottom, 12)
       .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     }
@@ -302,35 +309,46 @@ struct ApprovalView: View {
   }
 }
 
-/// A few lines of red/green diff with a +/- summary, scrollable for longer changes.
+/// Red/green diff lines with a +/- summary. Changed lines wrap so nothing hides past the
+/// edge; long previews scroll.
 struct DiffPreview: View {
   let diff: LineDiff
   let file: String
   let replaces: Bool
+  static let green = Color(red: 0.32, green: 0.84, blue: 0.48)
+  static let red = Color(red: 1, green: 0.4, blue: 0.4)
   var body: some View {
     VStack(alignment: .leading, spacing: 4) {
       HStack(spacing: 6) {
         Image(systemName: "doc.text").foregroundStyle(.secondary)
         Text(file).lineLimit(1).truncationMode(.middle)
         Spacer(minLength: 4)
-        Text("+\(diff.added)").foregroundStyle(Color(red: 0.32, green: 0.84, blue: 0.48))
-        Text("−\(diff.removed)").foregroundStyle(Color(red: 1, green: 0.4, blue: 0.4))
+        Text("+\(diff.added)").foregroundStyle(Self.green)
+        Text("−\(diff.removed)").foregroundStyle(Self.red)
         if replaces { Text("· whole file").foregroundStyle(.secondary) }
         if diff.partial { Text("· preview").foregroundStyle(.secondary) }
       }.font(.system(size: 11, weight: .medium, design: .monospaced))
-      ScrollView {
-        VStack(alignment: .leading, spacing: 0) {
-          ForEach(Array(diff.lines.prefix(80).enumerated()), id: \.offset) { _, line in
-            row(line)
-          }
-        }.frame(maxWidth: .infinity, alignment: .leading)
+      Group {
+        if diff.lines.count <= 7 {
+          rows
+        } else {
+          ScrollView { rows }.frame(height: 132)
+        }
       }
-      .frame(height: diff.height)
       .background(.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 8))
       .clipShape(RoundedRectangle(cornerRadius: 8))
     }
     .accessibilityElement(children: .ignore)
     .accessibilityLabel("Change to \(file): \(diff.added) lines added, \(diff.removed) removed")
+    .accessibilityValue(
+      diff.lines.filter { $0.kind != .gap }.prefix(40).map {
+        ($0.kind == .added ? "added: " : $0.kind == .removed ? "removed: " : "") + $0.text
+      }.joined(separator: "\n"))
+  }
+  private var rows: some View {
+    VStack(alignment: .leading, spacing: 0) {
+      ForEach(Array(diff.lines.prefix(120).enumerated()), id: \.offset) { _, line in row(line) }
+    }.frame(maxWidth: .infinity, alignment: .leading)
   }
   @ViewBuilder private func row(_ line: LineDiff.Line) -> some View {
     switch line.kind {
@@ -338,64 +356,90 @@ struct DiffPreview: View {
       Text("⋯").font(.system(size: 11, design: .monospaced)).foregroundStyle(.tertiary)
         .padding(.horizontal, 8).padding(.vertical, 1)
     default:
+      let changed = line.kind != .same
       let (mark, color): (String, Color) =
         line.kind == .added
-        ? ("+", Color(red: 0.32, green: 0.84, blue: 0.48))
-        : line.kind == .removed ? ("−", Color(red: 1, green: 0.4, blue: 0.4)) : (" ", .secondary)
+        ? ("+", Self.green) : line.kind == .removed ? ("−", Self.red) : (" ", .secondary)
       HStack(alignment: .top, spacing: 6) {
         Text(mark).foregroundStyle(color).frame(width: 8)
-        Text(verbatim: line.text.isEmpty ? " " : line.text).lineLimit(1)
-          .foregroundStyle(line.kind == .same ? Color.secondary : Color.primary)
+        Text(verbatim: line.text.isEmpty ? " " : line.text)
+          .lineLimit(changed ? 4 : 1)
+          .fixedSize(horizontal: false, vertical: changed)
+          .foregroundStyle(changed ? Color.primary : Color.secondary)
       }
       .font(.system(size: 11, design: .monospaced))
       .padding(.horizontal, 8).padding(.vertical, 1)
       .frame(maxWidth: .infinity, alignment: .leading)
-      .background(line.kind == .same ? Color.clear : color.opacity(0.13))
+      .background(changed ? color.opacity(0.13) : Color.clear)
     }
   }
 }
 
 /// Allow for dangerous calls: press and hold until the ring fills (0.9 s), then release.
-/// The decision happens on mouse-up, so the same pointer-only gate still applies.
+/// The decision happens in the mouse-up handler, so the same pointer-only gate applies;
+/// dragging off the button cancels.
 struct HoldToAllow: View {
   let tint: Color
   let enabled: Bool
+  let hint: String
   let action: () -> Void
   static let duration: TimeInterval = 0.9
-  @State private var start: Date?
+  @State private var pressing = false
+  @State private var cancelled = false
+  @State private var ready = false
   @State private var progress: CGFloat = 0
+  @State private var timer: Task<Void, Never>?
   var body: some View {
     HStack(spacing: 6) {
       ZStack {
         Circle().stroke(.black.opacity(0.25), lineWidth: 2.5)
-        Circle().trim(from: 0, to: progress).stroke(
-          .black, style: StrokeStyle(lineWidth: 2.5, lineCap: .round)
-        )
-        .rotationEffect(.degrees(-90))
+        Circle().trim(from: 0, to: progress)
+          .stroke(.black, style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
+          .rotationEffect(.degrees(-90))
       }.frame(width: 14, height: 14)
-      Text(progress >= 1 ? "Release to allow" : "Hold to allow")
+      Text(ready ? "Release to allow" : "Hold to allow")
     }
     .font(.system(size: 13, weight: .semibold)).foregroundStyle(.black)
     .padding(.horizontal, 12).frame(height: 32)
     .background(tint, in: Capsule())
     .opacity(enabled ? 1 : 0.45)
     .contentShape(Capsule())
-    .onLongPressGesture(minimumDuration: Self.duration, maximumDistance: 14) {
-    } onPressingChanged: { pressing in
-      guard enabled else { return }
-      if pressing {
-        start = .now
-        withAnimation(.linear(duration: Self.duration)) { progress = 1 }
-      } else {
-        let held = start.map { Date.now.timeIntervalSince($0) >= Self.duration } ?? false
-        start = nil
-        withAnimation(.easeOut(duration: 0.15)) { progress = 0 }
-        if held { action() }
-      }
-    }
+    .gesture(
+      DragGesture(minimumDistance: 0)
+        .onChanged { value in
+          guard enabled else { return }
+          if !pressing {
+            pressing = true
+            cancelled = false
+            withAnimation(.linear(duration: Self.duration)) { progress = 1 }
+            timer = Task {
+              try? await Task.sleep(for: .seconds(Self.duration))
+              if !Task.isCancelled { ready = true }
+            }
+          }
+          // Moving well away from the button cancels the hold.
+          if abs(value.translation.width) > 40 || abs(value.translation.height) > 24 {
+            cancelled = true
+            reset()
+          }
+        }
+        .onEnded { _ in
+          let go = enabled && pressing && ready && !cancelled
+          pressing = false
+          reset()
+          if go { action() }
+        }
+    )
     .accessibilityElement(children: .ignore)
-    .accessibilityLabel("Allow. Dangerous: press and hold")
+    .accessibilityLabel("Allow (dangerous)")
+    .accessibilityHint(hint)
     .accessibilityAddTraits(.isButton)
     .help("Dangerous: press and hold to allow")
+  }
+  private func reset() {
+    timer?.cancel()
+    timer = nil
+    ready = false
+    withAnimation(.easeOut(duration: 0.15)) { progress = 0 }
   }
 }
