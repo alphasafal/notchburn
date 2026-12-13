@@ -166,10 +166,12 @@ struct Turn {
     guard seconds > 0, seconds < 32_503_680_000, !busy || seconds >= 1_000_000_000 else { return }
     if let t = firstToken, widgetLatency == nil { widgetLatency = t.duration(to: .now) }
     guard original != seconds else { return }
+    // Models sometimes emit a duration ("Countdown(1500, …)") instead of a Unix time.
+    let absolute = seconds < 1_000_000_000 ? Date.now.timeIntervalSince1970 + seconds : seconds
     original = seconds
     paused = nil
-    target = Date(timeIntervalSince1970: seconds)
-    duration = max(1, ceil(seconds - Date.now.timeIntervalSince1970))
+    target = Date(timeIntervalSince1970: absolute)
+    duration = max(1, ceil(absolute - Date.now.timeIntervalSince1970))
     left = label
   }
   /// Schedules a single completion chime for the visible timer. Absolute targets mean the

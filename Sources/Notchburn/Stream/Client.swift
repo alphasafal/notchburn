@@ -163,7 +163,7 @@ enum Client {
         try Task.checkCancellation()
         guard attempt == 0, size == 0 else {
           switch error.code {
-          case .cannotConnectToHost, .cannotFindHost where Config.local(endpoint):
+          case .cannotConnectToHost where Config.local(endpoint), .cannotFindHost where Config.local(endpoint):
             throw Problem("Can’t reach the local server. Is Ollama running?")
           case .notConnectedToInternet: throw Problem("You’re offline. Local examples still work.")
           case .timedOut: throw Problem("The model took too long to respond. Try again.")

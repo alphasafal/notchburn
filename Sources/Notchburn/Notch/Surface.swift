@@ -70,8 +70,12 @@ final class NotchPanel: NSPanel {
   private var inside = false
   private var leaving: Task<Void, Never>?
   private var watchdog: Task<Void, Never>?
+  /// The island lives on the built-in notch display unless the user prefers the pointer's display.
   var screen: NSScreen? {
-    NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) } ?? NSScreen.main
+    if UserDefaults.standard.bool(forKey: "followPointer") {
+      return NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) } ?? NSScreen.main
+    }
+    return NSScreen.screens.first { $0.safeAreaInsets.top > 0 } ?? NSScreen.main
   }
   func setup(_ model: Store) {
     self.model = model
@@ -111,6 +115,12 @@ final class NotchPanel: NSPanel {
           }
           if event.window === self.panel {
             if event.type == .keyDown {
+              // Let Esc cancel an input-method composition (e.g. Japanese) instead of closing.
+              if event.keyCode == 53, let editor = self.panel.firstResponder as? NSTextView,
+                editor.hasMarkedText()
+              {
+                return event
+              }
               if event.keyCode == 53 {
                 model.collapse()
                 return nil
@@ -202,7 +212,9 @@ final class NotchPanel: NSPanel {
   func track() {
     guard let model, mounted, panel.isVisible else { return }
     let point = NSEvent.mouseLocation
-    if !model.mode.expanded, NSScreen.screens.count > 1, let s = screen, s != panel.screen {
+    if !model.mode.expanded, NSScreen.screens.count > 1, let s = screen, s != panel.screen,
+      UserDefaults.standard.bool(forKey: "followPointer")
+    {
       position(model)
       return
     }
@@ -274,7 +286,11 @@ final class NotchPanel: NSPanel {
       panel.makeKeyAndOrderFront(nil)
       model.focusID += 1
     } else if !model.mode.expanded && panel.isKeyWindow {
-      panel.resignKey()
+      // resignKey() is only a notification hook. Re-ordering the panel hands keyboard focus
+      // back to the app underneath; screen updates are held so the island never blinks.
+      panel.disableScreenUpdatesUntilFlush()
+      panel.orderOut(nil)
+      panel.orderFrontRegardless()
     }
     track()
   }

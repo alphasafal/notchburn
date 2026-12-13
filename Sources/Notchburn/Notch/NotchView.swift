@@ -300,7 +300,7 @@ struct NotchView: View {
     picker.canChooseDirectories = false
     picker.allowsMultipleSelection = false
     model.confirming = true
-    let result = picker.runModal()
+    let result = model.modal { picker.runModal() }
     model.confirming = false
     if result == .OK, let url = picker.url { model.open(url) }
   }

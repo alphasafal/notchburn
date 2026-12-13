@@ -116,6 +116,11 @@ public final class Listener: @unchecked Sendable {
   deinit { source.cancel() }
 }
 public final class Sender: Sendable {
+  private static let encoder: JSONEncoder = {
+    let e = JSONEncoder()
+    e.outputFormatting = .withoutEscapingSlashes
+    return e
+  }()
   private let descriptor: Int32
   private let token: String
   private let id = UUID()
@@ -146,7 +151,7 @@ public final class Sender: Sendable {
   @discardableResult
   public func publish(_ type: String, _ body: String, directory: String? = nil) -> Bool {
     let packet = Packet(token: token, id: id, type: type, body: body, directory: directory)
-    guard let bytes = try? JSONEncoder().encode(packet), bytes.count <= Packet.limit else {
+    guard let bytes = try? Self.encoder.encode(packet), bytes.count <= Packet.limit else {
       return false
     }
     var delay: useconds_t = 500
@@ -167,7 +172,9 @@ public final class Sender: Sendable {
       var take = min(rest.count, 1200)
       while take > 1 {
         let part = String(rest.prefix(take))
-        let size = (try? JSONEncoder().encode(Packet(token: token, id: id, type: "chunk", body: part)))?.count ?? .max
+        let size =
+          (try? Self.encoder.encode(Packet(token: token, id: id, type: "chunk", body: part)))?.count
+          ?? .max
         if size <= Packet.limit { break }
         take /= 2
       }

@@ -14,7 +14,11 @@ import Network
   private let network = NWPathMonitor()
   /// Latest connectivity, updated by the monitor; nil until the first report arrives.
   private var link: String?
-  init() {
+  private var monitoring = false
+  /// Starts once, the first time system status is requested, and caches every update.
+  private func monitor() {
+    guard !monitoring else { return }
+    monitoring = true
     network.pathUpdateHandler = { [weak self] path in
       let value =
         path.status == .satisfied
@@ -36,6 +40,7 @@ import Network
     allowed.insert(feature)
   }
   func system() async -> String {
+    monitor()
     let battery = power()
     let load = cpu()
     let disk =
