@@ -164,7 +164,7 @@ if name == "--ask" {
   if let output,
     let data = try? JSONSerialization.data(withJSONObject: ["hookSpecificOutput": output])
   {
-    FileHandle.standardOutput.write(data)
+    FileHandle.standardOutput.write(data + Data("\n".utf8))
   }
   exit(0)
 }
