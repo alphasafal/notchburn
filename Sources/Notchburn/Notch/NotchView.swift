@@ -15,9 +15,10 @@ struct NotchView: View {
   }
   var body: some View {
     let mode = model.mode
-    let size = model.cutout.outer(mode, body: model.bodyHeight)
+    let size = model.cutout.outer(mode, body: model.shapeBody)
     let ears = model.cutout.ears(mode)
     let shape = NotchShape(top: ears, bottom: model.cutout.corner(mode))
+    let danger = mode == .approval && model.approvals.first?.risk.level == .danger
     ZStack(alignment: .top) {
       if model.expanded {
         // Keep text at its final width while the island grows around it.
@@ -64,8 +65,10 @@ struct NotchView: View {
       NotchShape(top: ears, bottom: model.cutout.corner(mode), closed: false).stroke(
         model.drag
           ? Color.ember
-          : .white.opacity(contrast == .increased ? 0.66 : model.expanded ? 0.13 : 0),
-        lineWidth: model.drag ? 2 : 1)
+          : danger
+            ? Color(red: 1, green: 0.27, blue: 0.27)
+            : .white.opacity(contrast == .increased ? 0.66 : model.expanded ? 0.13 : 0),
+        lineWidth: model.drag || danger ? 2 : 1)
     )
     .clipShape(shape).contentShape(shape)
     // The completion glow animates on its own layer so it never repeats other changes.
