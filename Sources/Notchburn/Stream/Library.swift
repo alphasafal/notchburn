@@ -77,7 +77,7 @@ struct RenderedAnswer: View {
         }
         return file.text
       }
-      .onOpenUIAction(CopyText.self) { model.copy($0.text) }
+      .onOpenUIAction(CopyText.self) { model.copy($0.text, untrusted: !model.offline) }
       .onOpenUIAction(StartTimer.self) { model.timer(seconds: $0.seconds, label: $0.label) }
       .onOpenUIAction(PinToNotch.self) { _ in
         if model.active == nil { model.pin() } else { model.collapse() }

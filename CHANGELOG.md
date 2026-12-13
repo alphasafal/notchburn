@@ -1,0 +1,60 @@
+# Changelog
+
+All notable changes to Notchburn are documented here. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
+[Semantic Versioning](https://semver.org/).
+
+## [Unreleased]
+
+## [0.3.0] - 2026-12-13
+
+### Added
+- `nb --notify` makes the island glow with a message, and reads Claude Code / Codex hook payloads from stdin.
+- Island Live Activities for answers still building, finished commands (✓/✕) and agent alerts.
+- A timer completion chime, glow and haptic.
+- Settings: Open at login, Open when hovering the notch (click-to-open mode), and Show island on the notch display or the pointer display.
+- A hidden Edit menu, so ⌘C, ⌘V, ⌘X, ⌘A and ⌘Z work in every text field, including the API key field.
+- `nb --help`.
+- Swift Testing summaries (added to XCTest counts for mixed packages). `nb --notify` also accepts Codex's JSON argument.
+- An “Answer ready / Error” island state for answers that finish while collapsed.
+- CI with lint, build, test and packaging; a draft GitHub Release for each `v*` tag with SHA-256 checksums.
+- Community files: CONTRIBUTING, Code of Conduct, issue and PR templates, Dependabot, swift-format and EditorConfig.
+
+### Changed
+- The island morphs inside a fixed transparent canvas with one spring animation and a notch silhouette with animated shoulders. Content blur-fades in.
+- Clicking away no longer cancels a live answer. It keeps streaming in the island and glows when ready.
+- Finished `nb` commands appear in the island instead of covering the screen, and never replace an answer you are reading.
+- Streamed tokens are published in batches of about 15 per second instead of re-parsing on every token.
+- The bill split uses your Mac's currency. UPI wording is shown only for INR.
+- Charts default to the first measure column, not labels or years.
+- The model request budget is now 10 minutes, so slow local models can finish. Provider error messages are shown with hints such as "Is Ollama running?".
+
+### Fixed
+- **Hover flicker on the notch.** Window resizes rebuilt tracking areas and caused an enter/exit loop.
+- The island was stuck on "Running" after Ctrl-C, SIGTERM or SIGPIPE in `nb`. Signals are now forwarded to the child's process group.
+- Bridge output was silently dropped. macOS caps AF_UNIX datagrams at 2 KB, and multi-byte characters were split across chunks.
+- A second app instance silently took over the command bridge.
+- Alerts and file pickers opened underneath the panel.
+- Keyboard focus stayed in the collapsed panel.
+- Esc closed the panel during IME composition.
+- The island followed the pointer between displays.
+- Overlapping permission prompts permanently denied the second one.
+- Driving-direction consent now applies per destination, not per feature.
+- Field values from local-only tools (calendar, location, files) could be sent back to the model.
+- The clipboard could receive hidden multi-line or shell-like text from a model without a preview.
+- Offline timers: "90 seconds", "1.5 min" and "1h 30m" now parse.
+- Bill totals: "grand total" and "amount due" now win over tax and item lines, amounts on the next OCR line are read, and `1.234,56` and `Rs.` parse.
+- CSV: a stray quote inside a field (`55" TV`) swallowed the rest of the file.
+- Test summaries: the per-file lines before the summary confused the parser, host:port strings became "Open file" buttons, and XCTest and mocha summaries are now read.
+- Back restored a stale copy of a pinned answer. New question kept the old form state.
+- `http://[::1]` was rejected as a loopback endpoint.
+- The CLI installer failed on stock Apple silicon Macs. It now falls back to `~/.local/bin` and refuses disk-image paths.
+- The first Mac status reading always said "Offline".
+
+## [0.2.0] - 2026-12-13
+
+- First public preview: notch panel, offline examples, live models, pins, file extraction and the `nb` bridge.
+
+[Unreleased]: https://github.com/alphasafal/notchburn/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/alphasafal/notchburn/compare/v0.2.0...v0.3.0
+[0.2.0]: https://github.com/alphasafal/notchburn/releases/tag/v0.2.0

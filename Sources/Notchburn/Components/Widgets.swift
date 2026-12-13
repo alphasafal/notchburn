@@ -349,6 +349,9 @@ struct TimerFace: View {
     TimerFace(seconds: target, label: label)
       .onAppear { Store.shared.recordTimer(target, label) }
       .onChange(of: target) { _, v in Store.shared.recordTimer(v, label) }
+      .onChange(of: Store.shared.busy) { _, busy in
+        if !busy { Store.shared.recordTimer(target, label) }
+      }
       .onChange(of: label) { _, v in if Store.shared.original == target { Store.shared.left = v } }
   }
 }

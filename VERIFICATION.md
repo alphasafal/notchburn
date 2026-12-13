@@ -1,22 +1,49 @@
-# Verification for 0.2.0
+# Verification for 0.3.0
 
-Built for arm64 with Swift 6.4.2 and the macOS 27.3 SDK on December 13, 2026. The included manifest pins OpenUI 1.3.0. Direct SwiftPM network resolution was unavailable during this build. Local compilation used the official tagged sources, the Xcode toolchain SwiftSyntax libraries and a locally loaded compiler macro library. The parser and SwiftUI runtime came from upstream. The system instructions were generated from the exported component spec using the upstream prompt generator.
+Built for arm64 with Swift 6.4.2 and the macOS 27.3 SDK on December 13, 2026. Dependencies were resolved from GitHub and pinned in `Package.resolved` (OpenUI 1.3.0, swift-syntax 604.0.0).
 
-## Tested
+## Automated
 
-- Opened the packaged app on the Mac desktop. The first panel displayed five examples. In the split calculator the ₹2,460 total gave ₹615 each for four, then ₹492 for five. The focus timer streamed in, paused at 24:56, resumed and restarted at 25:00. Switched between bar and line charts. In the final build, selecting Saturday showed 6,340 and Show total restored 29,140. Command–N returned to Quick starts and Command–Q closed the test build.
-- Verified timer pin state with an in-memory encode, decode and remount test, plus deterministic resume, restart and expiry checks. The previous build was also tested through the desktop pin and unpin confirmation dialogs.
-- Ran 68 checks with a standalone Swift harness. These covered cutout sizing, endpoint handling, SSE content, a generated text PDF and CSV, traversal and symlink rejection, packet checks, command parsing, pin round-tripping, a refresh declaration, partial program parsing with four chunk sizes and malformed input. Also tested chart selection at the edges and for sparse data, plus dimensions on a tall cutout.
-- Rendered seven AppKit snapshots. Timed the first countdown mount at approximately 0.24 s from the first local chunk on one run. This excludes provider latency. The animated README preview uses real offscreen views and scripted mode changes.
-- Verified the extracted app and bundled helper signatures with codesign. Verified the disk image checksum with hdiutil. The Swift package test sources passed type checking against the compiled module. Prior bridge checks verified a mode 0600 socket and preservation of sample output and a nonzero exit code.
+- `swift test` passes: **86 logic checks** and offscreen render snapshots of every island state.
+- New in 0.3:
+  - end-to-end bridge delivery of about 30 KB of coloured, multi-byte output in order
+  - single-owner bridge lock
+  - UTF-8 carry across reads
+  - Jest, XCTest and Swift Testing summary parsing, absolute file links
+  - file:line detection that ignores host:port
+  - IPv6 loopback
+  - offline durations
+  - locale-aware amounts
+  - ranked bill totals
+  - stray CSV quotes
+  - island canvas fit
+- The snapshot test polls for completion instead of sleeping a fixed time.
+- `swift format lint --strict` is clean.
+- `Scripts/package.sh` builds and signs `Notchburn.app` and the bundled `nb` helper (ad-hoc), passes `codesign --verify --strict --deep`, and produces a DMG that `hdiutil verify` accepts.
 
-## Still to verify
+## Manual smoke tests (from Terminal)
 
-The restricted command runner could not connect to the desktop socket. Test the full nb flow and editor jump from Terminal. No API key was supplied. Live providers, location, private calendar and reminders, OCR, wake, actual restart, keyboard shortcuts, external displays, accessibility, energy use, frame rate pointer hover without a click and a clean installation still need manual checks. The panel shortcuts above were tested. The global shortcut was inconclusive in automation. The hosted workflow was not run. The preview uses ad-hoc signing and has no Apple notarization.
+- `nb sh -c 'echo out; echo err >&2; exit 3'` passes through both streams and exits 3.
+- `nb sh -c 'kill -TERM $$'` exits 143. SIGINT sent to `nb` is forwarded to the child's process group (the child traps it and exits 130).
+- A pipe into `head` doesn't kill `nb`.
+- `echo '{"hook_event_name":"Stop"}' | nb --notify` exits 0 whether or not the app is running.
 
-## Manual check
+## Still to verify on hardware
 
-1. Under the flame menu, select New question. Try “10 minute timer”. Pin it and relaunch the app. Verify the remaining time against the clock.
-2. Drop the included dinner-bill.pdf and sales.csv in separate turns. Check the text before choosing local processing. Try five diners and both chart styles.
-3. Run nb with a test command that reports a relative file and line number. Confirm the source jump. Reject a second action to check cancellation.
-4. Connect a model you trust and try a weather request. Verify consent, cancellation and the error shown for a rejected key.
+- **Hover and animation feel** on notched 14"/16" MacBook Pros and the M5 Air, and on a Mac without a notch.
+- External displays with both "Show island on" options.
+- Live providers (OpenUI Gateway, OpenRouter, Ollama), calendar, reminders, location and OCR.
+- Open at login from `/Applications`.
+- Energy use with a pinned live query.
+- VoiceOver.
+- A clean install on a fresh Mac.
+
+Preview builds are ad-hoc signed and not notarized.
+
+## Manual checklist
+
+1. Hover the notch slowly in and out at its edges. The island should open after a short pause and never flicker. Turn off **Open when hovering** and confirm that only a click opens it.
+2. Ask “10 minute timer”, pin it, relaunch the app and check the remaining time. Let a 5-second timer finish and listen for the chime.
+3. Start a live question, click into another app and watch the island show “Building…” and then glow.
+4. Run `nb npm test` with a failing test, then press Ctrl-C mid-run. The island should never stay on “Running”.
+5. Add the Claude Code hooks from the README and finish an agent turn.

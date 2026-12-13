@@ -48,8 +48,14 @@ struct Turn {
   var history: [Turn] = []
   var active: UUID?
   var renderID = UUID()
-  var target: Date?
-  var paused: Double? = nil
+  var target: Date? { didSet { if target != oldValue { scheduleAlarm() } } }
+  var paused: Double? = nil { didSet { if paused != oldValue { scheduleAlarm() } } }
+  /// Briefly true when a timer completes; the island glows and chimes.
+  var flash = false
+  @ObservationIgnored var flashID = UUID()
+  /// An answer finished (or failed) while collapsed and has not been opened yet.
+  var ready = false
+  @ObservationIgnored var alarm: Task<Void, Never>?
   var duration: Double? = nil
   var original: Double? = nil
   var left = ""
@@ -66,7 +72,18 @@ struct Turn {
   @ObservationIgnored var server: Listener?
   @ObservationIgnored var firstToken: ContinuousClock.Instant?
   @ObservationIgnored var widgetLatency: Duration?
+  /// Full source of a local program being revealed, so it can finish instantly on collapse.
+  @ObservationIgnored var revealing: String?
+  /// Streamed text not yet published to `program`; flushed in small batches to avoid
+  /// re-parsing and re-laying out the whole answer on every token.
+  @ObservationIgnored var pendingDelta = ""
+  @ObservationIgnored var lastFlush = ContinuousClock.now
   var cliPending: Run?
+  /// A short message pushed by `nb --notify`, e.g. from an AI agent hook.
+  var alert: String?
+  @ObservationIgnored var alertTimer: Task<Void, Never>?
+  /// The app that was in front before a dialog activated us, to hand focus back afterwards.
+  @ObservationIgnored var previousApp: NSRunningApplication?
   var pendingStatus = "?"
   var snapshot: Pin {
     Pin(
@@ -86,8 +103,16 @@ struct Turn {
     }
     keyPresent = Keyring.exists(endpoint)
     surface.setup(self)
-    server = try? Listener { event in Task { @MainActor in Store.shared.receive(event) } }
-    if server == nil { notice = "Command bridge unavailable." }
+    do {
+      // FIFO delivery keeps chunks and the final "end" packet in order.
+      server = try Listener { event in
+        DispatchQueue.main.async { MainActor.assumeIsolated { Store.shared.receive(event) } }
+      }
+    } catch BridgeError.busy {
+      notice = "Another copy of Notchburn is running. Quit it to use nb here."
+    } catch {
+      notice = "Command bridge unavailable."
+    }
     if !UserDefaults.standard.bool(forKey: "welcomed") {
       UserDefaults.standard.set(true, forKey: "welcomed")
       show()
@@ -95,6 +120,7 @@ struct Turn {
   }
   func show(focus: Bool = true) {
     hover?.cancel()
+    ready = false
     if !expanded { mode = program.isEmpty ? .prompt : .answer }
     surface.position(self, focus: focus)
   }
@@ -103,8 +129,11 @@ struct Turn {
     hover?.cancel()
     if inside && mode == .idle {
       mode = .peek
+      // "Click to open" mode: hovering only previews; a click or the shortcut opens the panel.
+      guard UserDefaults.standard.bool(forKey: "hoverOpens") else { return }
+      NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
       hover = Task {
-        try? await Task.sleep(for: .milliseconds(450))
+        try? await Task.sleep(for: .milliseconds(320))
         if !Task.isCancelled && mode == .peek && !drag { show(focus: false) }
       }
     } else if !inside && !drag
@@ -123,24 +152,76 @@ struct Turn {
   func collapse() {
     guard !confirming else { return }
     hover?.cancel()
-    if busy { stop() }
     guard mode != .idle && mode != .island else { return }
+    if busy {
+      if let source = revealing {
+        // Local programs are already complete: show all of it rather than a truncated widget.
+        work?.cancel()
+        program = source
+        revealing = nil
+        busy = false
+      } else {
+        // A live answer keeps streaming in the island; it glows when it is ready.
+        mode = .island
+        return
+      }
+    }
     persist()
     if let pin = current, active != pin.id {
       remember()
       restore(pin)
     }
-    mode = .rest(!pins.isEmpty || run != nil)
+    mode = .rest(!pins.isEmpty || run != nil || cliPending != nil || alert != nil)
+  }
+  func dismissAlert() {
+    alert = nil
+    alertTimer?.cancel()
+    if mode == .island && !busy {
+      mode = .rest(!pins.isEmpty || run != nil || cliPending != nil)
+    }
   }
   func recordTimer(_ seconds: Double, _ label: String) {
     guard seconds > 0, seconds < 32_503_680_000, !busy || seconds >= 1_000_000_000 else { return }
     if let t = firstToken, widgetLatency == nil { widgetLatency = t.duration(to: .now) }
     guard original != seconds else { return }
+    // Models sometimes emit a duration ("Countdown(1500, …)") instead of a Unix time.
+    let absolute = seconds < 1_000_000_000 ? Date.now.timeIntervalSince1970 + seconds : seconds
     original = seconds
     paused = nil
-    target = Date(timeIntervalSince1970: seconds)
-    duration = max(1, ceil(seconds - Date.now.timeIntervalSince1970))
+    target = Date(timeIntervalSince1970: absolute)
+    duration = max(1, ceil(absolute - Date.now.timeIntervalSince1970))
     left = label
+  }
+  /// Schedules a single completion chime for the visible timer. Absolute targets mean the
+  /// alarm still fires at the right moment after sleep, pause/resume or a restart.
+  func scheduleAlarm() {
+    alarm?.cancel()
+    alarm = nil
+    guard let date = target, paused == nil, date > .now, date.timeIntervalSinceNow < 2_678_400
+    else {
+      return
+    }
+    alarm = Task { [weak self] in
+      try? await Task.sleep(for: .seconds(date.timeIntervalSinceNow))
+      guard let self, !Task.isCancelled, self.target == date, self.paused == nil else { return }
+      self.ring()
+    }
+  }
+  func ring() {
+    NSSound(named: "Glass")?.play()
+    notice = (left.nonempty ?? "Timer") + " complete"
+    pulse()
+  }
+  /// Glow the island briefly and tap the trackpad, to draw the eye without stealing focus.
+  func pulse() {
+    NSHapticFeedbackManager.defaultPerformer.perform(.levelChange, performanceTime: .now)
+    let id = UUID()
+    flashID = id
+    flash = true
+    Task { [weak self] in
+      try? await Task.sleep(for: .milliseconds(1600))
+      if self?.flashID == id { self?.flash = false }
+    }
   }
   func remainingText(_ date: Date, at now: Date) -> String {
     if let paused { return clock(now.addingTimeInterval(paused), at: now) }
@@ -194,7 +275,8 @@ struct Turn {
     savePins()
   }
   func cycle(throttle: Bool = false) {
-    guard !pins.isEmpty else {
+    // Never switch pins under a streaming or unopened answer: it would be lost or mixed in.
+    guard !pins.isEmpty, !busy, !ready else {
       show()
       return
     }
@@ -240,7 +322,8 @@ struct Turn {
     guard let last = history.popLast() else { return }
     stop()
     persist()
-    restore(last.pin)
+    // A pinned answer may have changed since it entered history; prefer its live state.
+    restore(pins.first { $0.id == last.pin.id } ?? last.pin)
     file = last.file
     cwd = last.cwd
     offline = last.offline
@@ -259,6 +342,10 @@ struct Turn {
     original = nil
     target = nil
     cwd = nil
+    fields = OpenUIState([:])
+    offline = true
+    left = ""
+    right = ""
     review = false
     notice = ""
     mode = .prompt
@@ -267,6 +354,8 @@ struct Turn {
   func stop() {
     work?.cancel()
     work = nil
+    revealing = nil
+    pendingDelta = ""
     if busy {
       busy = false
       notice = "Stopped"
@@ -311,25 +400,64 @@ struct Turn {
       return
     }
     guard !q.isEmpty || file != nil else { return }
+    // Field values can hold data copied from local-only tools (calendar, location, files),
+    // so they are only sent back when the previous answer used none of them.
+    let local = ["\"calendar\"", "\"eta\"", "\"file\"", "\"system\""].contains {
+      program.contains($0)
+    }
     let previous =
-      cwd == nil && !offline ? String(program.prefix(6000)) + "\n" + fields.json.prefix(2500) : ""
+      cwd == nil && !offline && !program.isEmpty
+      ? String(program.prefix(6000)) + (local ? "" : "\n" + fields.json.prefix(2500)) : ""
     let context = Client.context(q, file: file, previous: previous)
     startTurn(q.isEmpty ? "Review file" : q, file, false)
     work = Task {
       do {
         try await Client.stream(context, endpoint: endpoint) { part in
-          if self.program.isEmpty { self.firstToken = .now }
-          self.program += part
+          if self.program.isEmpty && self.pendingDelta.isEmpty { self.firstToken = .now }
+          self.pendingDelta += part
+          // First token shows immediately; afterwards publish about 15 times a second.
+          if self.program.isEmpty || self.lastFlush.duration(to: .now) > .milliseconds(66) {
+            self.flushDelta()
+          }
         }
         try Task.checkCancellation()
-        busy = false
+        flushDelta()
+        finished()
       } catch {
         if !Task.isCancelled {
+          flushDelta()
           busy = false
           notice = error.localizedDescription
+          if !expanded {
+            ready = true
+            pulse()
+          }
         }
       }
     }
+  }
+  func flushDelta() {
+    guard !pendingDelta.isEmpty else { return }
+    program += pendingDelta
+    pendingDelta = ""
+    lastFlush = .now
+  }
+  /// Called when an answer completes. If the user moved on, the island glows to say it is ready.
+  func finished() {
+    busy = false
+    revealing = nil
+    if !expanded {
+      notice = "Answer ready"
+      ready = true
+      pulse()
+    }
+  }
+  /// Opens a command result that finished while the user was busy.
+  func openLastCommand() {
+    guard let r = cliPending else { return }
+    cliPending = nil
+    play(r.result(pendingStatus), r.name, directory: r.directory)
+    show()
   }
   func startTurn(_ name: String, _ attachment: Extract?, _ isLocal: Bool) {
     stop()
@@ -359,6 +487,7 @@ struct Turn {
   func play(_ source: String, _ name: String, attachment: Extract? = nil, directory: URL? = nil) {
     startTurn(name, attachment, true)
     cwd = directory
+    revealing = source
     work = Task {
       var rest = source[...]
       let step = max(6, source.count / 32)
@@ -369,7 +498,7 @@ struct Turn {
         rest = rest.dropFirst(step)
         try? await Task.sleep(for: .milliseconds(34))
       }
-      if !Task.isCancelled { busy = false }
+      if !Task.isCancelled { finished() }
     }
   }
 }

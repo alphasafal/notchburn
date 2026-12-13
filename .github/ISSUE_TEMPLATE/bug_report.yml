@@ -1,0 +1,51 @@
+name: Bug report
+description: Something in Notchburn is broken or behaves unexpectedly
+labels: [bug, triage]
+body:
+  - type: markdown
+    attributes:
+      value: Thanks for helping make Notchburn better. Please remove any private file contents, keys or paths.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What did you do, what did you expect and what happened instead?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Hover the notch
+        2. ...
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Notchburn version
+      placeholder: 0.3.0
+    validations:
+      required: true
+  - type: input
+    id: macos
+    attributes:
+      label: macOS version and Mac model
+      placeholder: macOS 26.2, MacBook Pro 14" M4 (notch)
+    validations:
+      required: true
+  - type: dropdown
+    id: display
+    attributes:
+      label: Display setup
+      options:
+        - Built-in display with notch
+        - Built-in display without notch
+        - External display(s)
+        - Mixed
+  - type: textarea
+    id: logs
+    attributes:
+      label: Screen recording or logs
+      description: A short recording helps a lot for animation or hover issues.

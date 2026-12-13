@@ -10,7 +10,8 @@ enum Config {
     guard let url = URL(string: base), ["http", "https"].contains(url.scheme ?? "") else {
       return false
     }
-    return ["localhost", "127.0.0.1", "[::1]"].contains(url.host?.lowercased() ?? "")
+    // Foundation reports IPv6 hosts without brackets.
+    return ["localhost", "127.0.0.1", "::1", "[::1]"].contains(url.host?.lowercased() ?? "")
   }
   static func url(_ base: String) -> URL? {
     guard let url = URL(string: base), url.host != nil, url.user == nil, url.password == nil,
@@ -73,6 +74,14 @@ enum Client {
     }
     return literal(payload)
   }
+  /// Extracts an OpenAI-style `{"error":{"message":…}}` payload, if present.
+  static func message(_ text: String) -> String? {
+    guard let obj = try? JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any]
+    else { return nil }
+    let error = obj["error"]
+    let text = (error as? [String: Any])?["message"] as? String ?? error as? String
+    return text.map { String($0.prefix(180)) }
+  }
   static func delta(_ line: String) -> String? {
     guard line.hasPrefix("data:"),
       let obj = try? JSONSerialization.jsonObject(with: Data(line.dropFirst(5).utf8))
@@ -107,7 +116,8 @@ enum Client {
     ]
     request.httpBody = try JSONSerialization.data(withJSONObject: body)
     let config = URLSessionConfiguration.ephemeral
-    config.timeoutIntervalForResource = 90
+    // Slow local models can stream for minutes; the 35 s idle timeout still catches stalls.
+    config.timeoutIntervalForResource = 600
     let session = URLSession(configuration: config, delegate: NoRedirect(), delegateQueue: nil)
     defer { session.invalidateAndCancel() }
     var size = 0
@@ -118,7 +128,17 @@ enum Client {
         if [401, 403].contains(status) { throw Problem("Your key was rejected. Open Settings.") }
         if status >= 500 || status == 429 { throw URLError(.resourceUnavailable) }
         guard status == 200 else {
-          throw Problem("Endpoint returned \(status). Check the URL and model.")
+          var body = ""
+          for try await line in bytes.lines {
+            body += line
+            if body.utf8.count > 2048 { break }
+          }
+          let detail = message(body).map { ": " + $0 } ?? ""
+          if status == 404 && Config.local(endpoint) {
+            throw Problem(
+              "Model not found\(detail). Pull it first, e.g. `ollama pull \(Config.model)`.")
+          }
+          throw Problem("Endpoint returned \(status)\(detail).")
         }
         for try await line in bytes.lines {
           try Task.checkCancellation()
@@ -126,6 +146,9 @@ enum Client {
             line.dropFirst(5).trimmingCharacters(in: .whitespaces) == "[DONE]"
           {
             break
+          }
+          if line.hasPrefix("data:"), let failure = message(String(line.dropFirst(5))) {
+            throw Problem(failure)
           }
           if let part = delta(line), !part.isEmpty {
             size += part.utf8.count
@@ -137,10 +160,17 @@ enum Client {
         }
         guard size > 0 else { throw Problem("No widgets returned. Check the model and try again.") }
         return
-      } catch is URLError {
+      } catch let error as URLError {
         try Task.checkCancellation()
         guard attempt == 0, size == 0 else {
-          throw Problem("Connection interrupted or rate limited. Try again shortly.")
+          switch error.code {
+          case .cannotConnectToHost where Config.local(endpoint),
+            .cannotFindHost where Config.local(endpoint):
+            throw Problem("Can’t reach the local server. Is Ollama running?")
+          case .notConnectedToInternet: throw Problem("You’re offline. Local examples still work.")
+          case .timedOut: throw Problem("The model took too long to respond. Try again.")
+          default: throw Problem("Connection interrupted or rate limited. Try again shortly.")
+          }
         }
         try await Task.sleep(for: .milliseconds(650))
       }

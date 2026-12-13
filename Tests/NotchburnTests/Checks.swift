@@ -14,7 +14,10 @@ import SwiftUI
     let library = try Library(json: LangText(Catalog.library.specJSON))
     var count = 0
     func check(_ condition: Bool, _ name: String) throws {
-      if !condition { throw Problem("Failed: " + name) }
+      if !condition {
+        print("FAILED CHECK:", name)
+        throw Problem("Failed: " + name)
+      }
       count += 1
     }
     try check(Mode.rest(false) == .idle && Mode.rest(true) == .island, "Resting states")
@@ -150,6 +153,100 @@ import SwiftUI
     try check(
       Plot.nearest(x: 30, width: 420, count: 0) == nil
         && Plot.nearest(x: 100, width: 420, count: 1) == 0, "Sparse chart")
+    // 0.3 regressions
+    try check(Config.url("http://[::1]:11434/v1") != nil, "IPv6 loopback")
+    try check(
+      Examples.duration("90 seconds") == 90 && Examples.duration("1.5 min timer") == 90
+        && Examples.duration("1h 30m") == 5400 && Examples.duration("set a 30 sec timer") == 30
+        && Examples.duration("weekly sales") == nil, "Offline durations")
+    try check(Examples.match("10 minute timer")?.contains("Countdown") == true, "Timer example")
+    try check(
+      Extract.number("1,234.56") == 1234.56 && Extract.number("1.234,56") == 1234.56
+        && Extract.number("₹2,460") == 2460 && Extract.number("12,50") == 12.5
+        && Extract.number("12,34,567") == 1_234_567 && Extract.number("Rs. 99") == 99,
+      "Locale numbers")
+    try check(
+      Extract.parse("item,note,price\nTV,55\" display,40000\nPhone,ok,900", separator: ",").count
+        == 3, "Stray quote")
+    let invoice = Extract(
+      name: "bill", kind: "Image text",
+      text: "Subtotal 1,200\nGrand Total\n₹1,340.00\nTotal Tax: 140\nTotal items 3")
+    try check(invoice.total == 1340, "Ranked bill total")
+    var carry = UTF8Carry()
+    let euro = Array("€".utf8)
+    let first = carry.feed(Data([0x61] + euro.prefix(2)))
+    let second = carry.feed(Data(euro.suffix(1) + [0x62]))
+    try check(first == "a" && second == "€b", "UTF-8 carry")
+    var jest = Run(id: UUID(), name: "npm test", directory: root)
+    jest.log =
+      "PASS src/a.test.ts\nFAIL src/b.test.ts\n  ● b › works\n    at Object.<anonymous> (src/b.test.ts:12:5)\nTests:       1 failed, 41 passed, 42 total\nVITE ready at http://192.168.1.5:5173\n"
+    let jestUI = jest.result("1")
+    try check(jestUI.contains("TestRun(42,41,1,"), "Jest summary")
+    try check(jestUI.contains("src/b.test.ts") && !jestUI.contains("5173"), "File links only")
+    var xc = Run(id: UUID(), name: "swift test", directory: root)
+    xc.log = "Executed 12 tests, with 2 failures (0 unexpected) in 0.5 seconds"
+    try check(xc.result("1").contains("TestRun(12,10,2,"), "XCTest summary")
+    let shape = Cutout(safe: 32, gap: 180)
+    try check(
+      shape.outer(.answer, body: 200).width == 520 + 2 * shape.ears(.answer)
+        && shape.outer(.idle, body: 0).width == 180
+        && shape.outer(.answer, body: 2000).height <= Cutout.canvas.height, "Island fits canvas")
+    // Review regressions
+    var swiftc = Run(id: UUID(), name: "swift build", directory: root)
+    swiftc.log =
+      "/Users/me/my-app/Sources/App/main.swift:12:5: error: boom\nat run (./src/x.test.js:5:1)\nhttp://host:5173/"
+    let swiftcUI = swiftc.result("1")
+    try check(
+      swiftcUI.contains("@OpenInEditor(\"/Users/me/my-app/Sources/App/main.swift\",12)")
+        && swiftcUI.contains("@OpenInEditor(\"./src/x.test.js\",5)")
+        && !swiftcUI.contains("\"app/Sources") && !swiftcUI.contains("5173"), "Absolute file links")
+    var mixed = Run(id: UUID(), name: "swift test", directory: root)
+    mixed.log =
+      "Executed 0 tests, with 0 failures (0 unexpected) in 0.0 seconds\n✘ Test run with 12 tests in 3 suites failed after 0.2 seconds with 2 issues."
+    try check(mixed.result("1").contains("TestRun(12,10,2,"), "Swift Testing summary")
+    try check(
+      Examples.match("plan dinner in 30 min")?.contains("Toit") == true
+        && Examples.match("focus for 45")?.contains("Countdown") == true
+        && Examples.match("25 min")?.contains("Countdown") == true, "Timer wording")
+    try check(
+      Extract.parse("name, \"Smith, John\", 30", separator: ",").first?.count == 3,
+      "Quoted field after a space")
+    let mrp = Extract(
+      name: "r", kind: "PDF", text: "Total MRP: 1,500.00\nTotal: 1,340.00\nTotal Paid 2,000")
+    try check(mrp.total == 1340, "Total ignores MRP and paid")
+    // End-to-end bridge: a burst of coloured, multi-byte output must arrive intact and in order.
+    final class Inbox: @unchecked Sendable {
+      let lock = NSLock()
+      var packets: [Packet] = []
+      func add(_ p: Packet) { lock.withLock { packets.append(p) } }
+      var all: [Packet] { lock.withLock { packets } }
+    }
+    let inbox = Inbox()
+    let bridgeFolder = root.appendingPathComponent("bridge", isDirectory: true)
+    let listener = try Listener(folder: bridgeFolder) { inbox.add($0) }
+    var busyRejected = false
+    do { _ = try Listener(folder: bridgeFolder) { _ in } } catch BridgeError.busy {
+      busyRejected = true
+    }
+    try check(busyRejected, "Single bridge owner")
+    guard let sender = Sender(folder: bridgeFolder) else { throw Problem("No sender") }
+    let output = (0..<400).map {
+      "\u{1b}[31m✕ test \($0) — naïve café /path/to/file.ts:\($0)\u{1b}[0m\n"
+    }
+    .joined()
+    sender.publish("start", "npm test", directory: "/tmp")
+    sender.publishOutput(output)
+    sender.publish("end", "1")
+    sender.publish("notify", "Agent finished")
+    for _ in 0..<50 where inbox.all.last?.type != "notify" {
+      try await Task.sleep(for: .milliseconds(40))
+    }
+    let got = inbox.all
+    try check(
+      got.first?.type == "start" && got.filter { $0.type == "chunk" }.map(\.body).joined() == output
+        && got.contains { $0.type == "end" && $0.body == "1" } && got.last?.type == "notify",
+      "Bridge delivers every packet (\(got.count))")
+    withExtendedLifetime(listener) {}
     print("Passed", count, "checks")
   }
   static func render() async throws {
@@ -178,7 +275,7 @@ import SwiftUI
         s.renderID = UUID()
       }
       try await Task.sleep(for: .milliseconds(450))
-      window.setContentSize(s.cutout.size(s.mode, body: s.bodyHeight))
+      window.setContentSize(s.cutout.outer(s.mode, body: s.bodyHeight))
       try await Task.sleep(for: .milliseconds(150))
       host.layoutSubtreeIfNeeded()
       guard let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds) else {
@@ -201,7 +298,10 @@ import SwiftUI
     s.target = nil
     window.setContentSize(CGSize(width: 520, height: 260))
     s.play(Examples.program(0), "Focus timer")
-    try await Task.sleep(for: .milliseconds(1600))
+    // Poll rather than sleep a fixed time, so a busy CI machine doesn't fail the check.
+    for _ in 0..<100 where s.busy || s.target == nil {
+      try await Task.sleep(for: .milliseconds(100))
+    }
     if let latency = s.widgetLatency { print("Time to first countdown:", latency) }
     print("Stream diagnostics", s.busy, s.program.count, s.target as Any)
     guard !s.busy, s.target != nil else { throw Problem("No streamed countdown") }

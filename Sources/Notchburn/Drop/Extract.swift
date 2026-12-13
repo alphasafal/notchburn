@@ -74,11 +74,30 @@ struct Extract: Sendable {
     }
     return result
   }
+  /// Parses "1,234.56", "1.234,56", "₹2,460" or "12,50 €" into a number.
   static func number(_ string: String) -> Double? {
-    let trimmed = string.trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(
-      of: ",", with: ""
-    ).trimmingCharacters(in: CharacterSet(charactersIn: "₹$€£ "))
-    guard let value = Double(trimmed), abs(value) < 1e14 else { return nil }
+    var s = string.trimmingCharacters(in: CharacterSet(charactersIn: "₹$€£¥ \t\n\r"))
+    for prefix in ["INR", "RS", "USD", "EUR", "GBP"] where s.uppercased().hasPrefix(prefix) {
+      s = String(s.dropFirst(prefix.count)).trimmingCharacters(
+        in: CharacterSet(charactersIn: ".: "))
+    }
+    let comma = s.lastIndex(of: ",")
+    let dot = s.lastIndex(of: ".")
+    if let comma, let dot {
+      // Whichever separator comes last is the decimal point.
+      s =
+        comma > dot
+        ? s.replacingOccurrences(of: ".", with: "").replacingOccurrences(of: ",", with: ".")
+        : s.replacingOccurrences(of: ",", with: "")
+    } else if let comma {
+      let decimals = s.distance(from: comma, to: s.endIndex) - 1
+      let single = s.filter { $0 == "," }.count == 1
+      // "12,50" is a European decimal; "1,234" and "12,34,567" are thousands groupings.
+      s =
+        single && decimals != 3 && decimals > 0
+        ? s.replacingOccurrences(of: ",", with: ".") : s.replacingOccurrences(of: ",", with: "")
+    }
+    guard let value = Double(s), value.isFinite, abs(value) < 1e14 else { return nil }
     return value
   }
   static func parse(_ text: String, separator: Character) -> [[String]] {
@@ -90,7 +109,10 @@ struct Extract: Sendable {
     var current = cursor.next()
     while let c = current {
       current = cursor.next()
-      if c == "\"" {
+      if c == "\"" && (quoted || field.allSatisfy({ $0 == " " || $0 == "\t" })) {
+        // Quotes only open a quoted field at its start (after optional blanks);
+        // `55" TV` stays literal.
+        if !quoted { field = "" }
         if quoted && current == "\"" {
           field.append(c)
           current = cursor.next()
@@ -115,15 +137,37 @@ struct Extract: Sendable {
     }
     return out
   }
+  /// The amount to split: the strongest "total" label wins, and sub-totals such as tax,
+  /// item counts or savings are ignored. The amount may sit on the following line (OCR).
   var total: Double? {
-    let regex = try? NSRegularExpression(
-      pattern:
-        #"(?im)\b(?:grand\s+total|total(?:\s+amount)?|amount\s+(?:due|payable)|net\s+payable)\b[^\d\n]{0,18}([0-9][0-9,]*(?:\.[0-9]{1,2})?)"#
-    )
-    guard let found = regex?.matches(in: text, range: NSRange(text.startIndex..., in: text)).last,
-      let range = Range(found.range(at: 1), in: text)
-    else { return nil }
-    return Self.number(String(text[range]))
+    let labels: [(String, Int)] = [
+      (#"grand\s+total|amount\s+(?:due|payable)|net\s+payable|total\s+due|balance\s+due"#, 3),
+      (#"total\s+amount|total\s+payable|bill\s+total"#, 2),
+      (
+        #"total(?!\s*(?:tax|gst|vat|items?|qty|quantity|savings?|discount|mrp|tendered|paid|cash|card|change|before))"#,
+        1
+      ),
+    ]
+    var best: (rank: Int, value: Double)?
+    for (label, rank) in labels {
+      guard
+        let re = try? NSRegularExpression(
+          // The amount sits on the label's line, or alone (with a currency) on the next one.
+          pattern: #"(?i)\b(?:"# + label
+            + #")\b(?:[^\d\n]{0,24}|[^\d\n]{0,24}\n[ \t]*(?:₹|rs\.?|inr|\$|€|£)?[ \t]*)([0-9][0-9.,]*[0-9]|[0-9])"#
+        )
+      else { continue }
+      for m in re.matches(in: text, range: NSRange(text.startIndex..., in: text)) {
+        guard let r = Range(m.range(at: 1), in: text), let value = Self.number(String(text[r])),
+          value > 0
+        else { continue }
+        // Higher-ranked labels win; among equals, the last one (receipts end with the total).
+        if best == nil || rank >= best!.rank {
+          best = (rank, value)
+        }
+      }
+    }
+    return best?.value
   }
   var local: String {
     let file = "FileCard(\(literal(name)),\(literal(kind)))"
@@ -135,9 +179,11 @@ struct Extract: Sendable {
         if size > 245000 { break }
         body.append(row)
       }
-      let column = header.indices.first { i in
+      let numeric = header.indices.filter { i in
         body.contains { $0.indices.contains(i) && Self.number($0[i]) != nil }
       }
+      // The first column is usually labels, years or IDs; prefer a real measure.
+      let column = numeric.first { $0 != 0 } ?? numeric.first
       if let column {
         return
           "root = Stack([\(file),Spreadsheet(\(literal(header)),\(literal(body)), $column)])\n$column = \(literal(header[column]))"

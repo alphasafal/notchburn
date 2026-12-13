@@ -1,5 +1,6 @@
 import AppKit
 import OpenUI
+import ServiceManagement
 import SwiftUI
 
 @main @MainActor struct Notchburn {
@@ -21,7 +22,8 @@ import SwiftUI
   private var settings: NSWindow?
   let model = Store.shared
   func applicationDidFinishLaunching(_ notification: Notification) {
-    UserDefaults.standard.register(defaults: ["hideFullscreen": true])
+    UserDefaults.standard.register(defaults: ["hideFullscreen": true, "hoverOpens": true])
+    NSApp.mainMenu = Menu.editing()
     item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
     item.button?.image = NSImage(
       systemSymbolName: "flame.fill", accessibilityDescription: "Notchburn")
@@ -31,6 +33,38 @@ import SwiftUI
     model.start()
   }
   func applicationWillTerminate(_ notification: Notification) { model.persist() }
+  /// Accessory apps have no visible menu bar, but AppKit still routes ⌘C, ⌘V, ⌘X, ⌘A and ⌘Z
+  /// through the main menu. Without one, paste does nothing in any text field.
+  static func editing() -> NSMenu {
+    let main = NSMenu()
+    let appItem = NSMenuItem()
+    let app = NSMenu()
+    app.addItem(
+      withTitle: "Quit Notchburn", action: #selector(NSApplication.terminate(_:)),
+      keyEquivalent: "q")
+    appItem.submenu = app
+    main.addItem(appItem)
+    let editItem = NSMenuItem()
+    let edit = NSMenu(title: "Edit")
+    edit.addItem(withTitle: "Undo", action: Selector(("undo:")), keyEquivalent: "z")
+    let redo = edit.addItem(withTitle: "Redo", action: Selector(("redo:")), keyEquivalent: "z")
+    redo.keyEquivalentModifierMask = [.command, .shift]
+    edit.addItem(.separator())
+    edit.addItem(withTitle: "Cut", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
+    edit.addItem(withTitle: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
+    edit.addItem(withTitle: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
+    edit.addItem(
+      withTitle: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+    editItem.submenu = edit
+    main.addItem(editItem)
+    let windowItem = NSMenuItem()
+    let window = NSMenu(title: "Window")
+    window.addItem(
+      withTitle: "Close", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
+    windowItem.submenu = window
+    main.addItem(windowItem)
+    return main
+  }
   func menuNeedsUpdate(_ menu: NSMenu) {
     menu.removeAllItems()
     func add(_ name: String, _ selector: Selector, _ key: String = "") {
@@ -63,11 +97,7 @@ import SwiftUI
   }
   @objc func showPanel() { model.show() }
   @objc func newTurn() { model.clear() }
-  @objc func lastCommand() {
-    guard let r = model.cliPending else { return }
-    model.cliPending = nil
-    model.play(r.result(model.pendingStatus), r.name, directory: r.directory)
-  }
+  @objc func lastCommand() { model.openLastCommand() }
   @objc func install() { model.install() }
   @objc func quit() { NSApp.terminate(nil) }
   @objc func preferences() {
@@ -95,6 +125,9 @@ struct Preferences: View {
   @AppStorage("shift") var shift = false
   @AppStorage("editor") var editor = "vscode"
   @AppStorage("hideFullscreen") var hideFullscreen = true
+  @AppStorage("followPointer") var followPointer = false
+  @AppStorage("hoverOpens") var hoverOpens = true
+  @State private var login = SMAppService.mainApp.status == .enabled
   private var preset: String {
     switch endpoint {
     case Config.gateway: "gateway"
@@ -166,9 +199,29 @@ struct Preferences: View {
           Text("Cursor").tag("cursor")
           Text("Xcode").tag("xcode")
         }
+        Toggle("Open when hovering the notch", isOn: $hoverOpens)
+          .help("Turn off to open only with a click or the shortcut")
         Toggle("Hide when the menu bar and Dock are hidden", isOn: $hideFullscreen)
+        Picker("Show island on", selection: $followPointer) {
+          Text("Display with the notch").tag(false)
+          Text("Display with the pointer").tag(true)
+        }.onChange(of: followPointer) { _, _ in model.surface.position(model) }
+        Toggle("Open at login", isOn: $login).onChange(of: login) { _, on in
+          let service = SMAppService.mainApp
+          guard on != (service.status == .enabled) else { return }
+          do {
+            if on { try service.register() } else { try service.unregister() }
+          } catch {
+            message = "Couldn’t change login item. Move Notchburn to Applications first."
+          }
+          if service.status == .requiresApproval {
+            message = "Allow Notchburn in Login Items to finish."
+            SMAppService.openSystemSettingsLoginItems()
+          }
+          login = service.status == .enabled
+        }
       }
-    }.formStyle(.grouped).frame(width: 516, height: 552)
+    }.formStyle(.grouped).frame(width: 516, height: 640)
   }
   func save() {
     guard Config.url(endpoint) != nil, !name.isEmpty else {
