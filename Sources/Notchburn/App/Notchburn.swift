@@ -63,11 +63,7 @@ import SwiftUI
   }
   @objc func showPanel() { model.show() }
   @objc func newTurn() { model.clear() }
-  @objc func lastCommand() {
-    guard let r = model.cliPending else { return }
-    model.cliPending = nil
-    model.play(r.result(model.pendingStatus), r.name, directory: r.directory)
-  }
+  @objc func lastCommand() { model.openLastCommand() }
   @objc func install() { model.install() }
   @objc func quit() { NSApp.terminate(nil) }
   @objc func preferences() {

@@ -95,7 +95,35 @@ struct NotchView: View {
   private var compact: some View {
     HStack(spacing: 0) {
       if model.mode == .island {
-        if let run = model.run {
+        if model.busy && model.run == nil {
+          HStack(spacing: 7) {
+            ProgressView().controlSize(.mini).tint(.ember)
+            Text(model.title.nonempty ?? "Thinking").lineLimit(1)
+          }.frame(width: 120, alignment: .leading)
+          Spacer()
+          Button("Building…") { model.show() }.frame(width: 100)
+            .accessibilityLabel("Answer building. Open Notchburn")
+        } else if model.run == nil, let done = model.cliPending {
+          let ok = model.pendingStatus == "0"
+          Button {
+            model.openLastCommand()
+          } label: {
+            HStack(spacing: 6) {
+              Image(systemName: ok ? "checkmark.circle.fill" : "xmark.octagon.fill")
+                .foregroundStyle(ok ? Color.green : Color.red)
+              Text(done.name).lineLimit(1)
+            }.frame(width: 120, height: model.cutout.height + 6, alignment: .leading)
+              .contentShape(Rectangle())
+          }.accessibilityLabel("\(done.name) \(ok ? "passed" : "failed"). Open result")
+          Spacer()
+          Button {
+            model.openLastCommand()
+          } label: {
+            Text(ok ? "Done ↗" : "Exit \(model.pendingStatus) ↗").frame(
+              width: 100, height: model.cutout.height + 6
+            ).contentShape(Rectangle())
+          }
+        } else if let run = model.run {
           Text(run.name).lineLimit(1).frame(width: 104)
           Spacer()
           TimelineView(.periodic(from: .now, by: 1)) { t in
@@ -143,6 +171,8 @@ struct NotchView: View {
       )
       .onTapGesture { if model.mode != .island || model.run != nil { model.show() } }
       .accessibilityElement(children: .contain)
+      .accessibilityLabel("Notchburn")
+      .accessibilityAddTraits(model.mode == .island ? [] : .isButton)
   }
   private func icon(_ name: String, _ label: String, _ action: @escaping () -> Void) -> some View {
     ToolbarIcon(name: name, label: label, action: action)
