@@ -24,14 +24,33 @@ extension Store {
     dialog.informativeText = detail
     dialog.addButton(withTitle: button)
     dialog.addButton(withTitle: "Cancel")
-    NSApp.activate(ignoringOtherApps: true)
-    return dialog.runModal() == .alertFirstButtonReturn
+    return modal { dialog.runModal() == .alertFirstButtonReturn }
   }
-  func copy(_ text: String) {
+  /// Runs a modal dialog above the island. The panel sits at menu-bar level, which would
+  /// otherwise cover alerts and open panels centred near the top of the screen.
+  func modal<T>(_ body: () -> T) -> T {
+    let level = surface.panel.level
+    surface.panel.level = .floating
+    NSApp.activate(ignoringOtherApps: true)
+    defer { surface.panel.level = level }
+    return body()
+  }
+  /// Copies text, showing what was copied. Multi-line or shell-like text from a live model
+  /// is previewed first, so a friendly label cannot hide a pasted command.
+  func copy(_ text: String, untrusted: Bool = false) {
+    let clean = String(
+      text.unicodeScalars.filter { $0 == "\n" || $0 == "\t" || !CharacterSet.controlCharacters.contains($0) })
+      .trimmingCharacters(in: .whitespacesAndNewlines)
+    let preview = clean.count > 64 ? clean.prefix(64) + "…" : clean[...]
+    let risky =
+      clean.contains("\n") || clean.range(of: #"(\$\(|`|\|\s*(sh|bash|zsh)\b|curl |sudo |rm -)"#, options: .regularExpression) != nil
+    if untrusted && risky && !confirm("Copy this text?", String(clean.prefix(600)), button: "Copy") {
+      return
+    }
     NSPasteboard.general.clearContents()
     notice =
-      NSPasteboard.general.setString(text, forType: .string)
-      ? "Copied to clipboard" : "Couldn’t copy"
+      NSPasteboard.general.setString(clean, forType: .string)
+      ? "Copied: " + preview : "Couldn’t copy"
   }
   func browse(_ url: URL) {
     guard ["https", "http"].contains(url.scheme?.lowercased() ?? ""), url.host != nil,
@@ -134,17 +153,41 @@ extension Store {
     }
   }
   func install() {
-    let tool = Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/nb")
-    let dest = URL(fileURLWithPath: "/usr/local/bin/nb")
-    guard
-      confirm(
-        "Install command-line tool?",
-        "Link \(dest.path) to \(tool.path). Move the app to Applications first.")
-    else { return }
+    let app = Bundle.main.bundleURL
+    let tool = app.appendingPathComponent("Contents/Helpers/nb")
+    let fm = FileManager.default
+    let home = fm.homeDirectoryForCurrentUser
+    // A link into a disk image or a translocated copy would dangle after eject or relaunch.
+    guard app.path.hasPrefix("/Applications/") || app.path.hasPrefix(home.path + "/Applications/"),
+      fm.isExecutableFile(atPath: tool.path)
+    else {
+      notice = "Move Notchburn to Applications, reopen it, then install the command-line tool."
+      show()
+      return
+    }
+    let system = URL(fileURLWithPath: "/usr/local/bin")
+    let user = home.appendingPathComponent(".local/bin")
+    let folder = fm.isWritableFile(atPath: system.path) ? system : user
+    let dest = folder.appendingPathComponent("nb")
+    guard confirm("Install command-line tool?", "Link \(dest.path) to \(tool.path).") else { return }
     do {
-      try FileManager.default.createSymbolicLink(at: dest, withDestinationURL: tool)
-      notice = "Installed nb"
-    } catch { notice = "Couldn’t create the link. See the manual install steps in README." }
+      try fm.createDirectory(at: folder, withIntermediateDirectories: true)
+      if let existing = try? fm.destinationOfSymbolicLink(atPath: dest.path) {
+        guard existing.hasSuffix("/Contents/Helpers/nb") else {
+          throw Problem("\(dest.path) already exists")
+        }
+        try fm.removeItem(at: dest)
+      }
+      try fm.createSymbolicLink(at: dest, withDestinationURL: tool)
+      let onPath = (ProcessInfo.processInfo.environment["PATH"] ?? "").split(separator: ":")
+        .contains { $0 == folder.path }
+      notice =
+        onPath || folder == system
+        ? "Installed nb. Try: nb npm test"
+        : "Installed nb in ~/.local/bin. Add it to your PATH: export PATH=\"$HOME/.local/bin:$PATH\""
+    } catch {
+      notice = "Couldn’t create the link: \(error.localizedDescription)"
+    }
     show()
   }
 }

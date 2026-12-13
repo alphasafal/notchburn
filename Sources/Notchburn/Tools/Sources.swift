@@ -12,32 +12,37 @@ import Network
   private var forecast: [String: (Date, String)] = [:]
   private var previous: (UInt64, UInt64)?
   private let network = NWPathMonitor()
-  private var monitoring = false
+  /// Latest connectivity, updated by the monitor; nil until the first report arrives.
+  private var link: String?
+  init() {
+    network.pathUpdateHandler = { [weak self] path in
+      let value =
+        path.status == .satisfied
+        ? (path.usesInterfaceType(.wifi) ? "Wi-Fi" : "Connected") : "Offline"
+      Task { @MainActor in self?.link = value }
+    }
+    network.start(queue: .global(qos: .utility))
+  }
   private func permit(_ feature: String, _ message: String) throws {
     if allowed.contains(feature) { return }
-    guard !denied.contains(feature), Store.shared.expanded,
-      Store.shared.confirm("Allow \(feature)?", message)
-    else {
-      if Store.shared.expanded { denied.insert(feature) }
+    let store = Store.shared
+    // Another prompt is already open: try again later instead of recording a denial.
+    if store.confirming { throw Problem("Waiting for another permission") }
+    guard !denied.contains(feature), store.expanded else { throw Problem("Access unavailable") }
+    guard store.confirm("Allow \(feature)?", message) else {
+      denied.insert(feature)
       throw Problem("Access unavailable")
     }
     allowed.insert(feature)
   }
   func system() async -> String {
-    if !monitoring {
-      network.start(queue: .global(qos: .utility))
-      monitoring = true
-    }
     let battery = power()
     let load = cpu()
     let disk =
       (try? URL(fileURLWithPath: "/").resourceValues(forKeys: [.volumeAvailableCapacityKey])
         .volumeAvailableCapacity) ?? 0
     let memory = ProcessInfo.processInfo.physicalMemory / 1_073_741_824
-    let path = network.currentPath
-    let link =
-      path.status == .satisfied
-      ? (path.usesInterfaceType(.wifi) ? "Wi-Fi" : "Connected") : "Offline"
+    let link = self.link ?? "Checking network"
     return
       "\(battery)  ·  CPU \(load)  ·  \(memory) GB RAM\n\(disk/1_000_000_000) GB disk free  ·  \(link)"
   }
@@ -116,9 +121,14 @@ import Network
     return value
   }
   func eta(_ destination: String) async throws -> Double {
+    // Consent is per destination: approving one place must not let later answers send others.
+    let place = String(
+      destination.unicodeScalars.filter { !CharacterSet.controlCharacters.contains($0) }
+    ).prefix(120)
+    guard !place.isEmpty else { throw Problem("Include a destination.") }
     try permit(
-      "driving directions",
-      "Use your current location and send the destination to Apple Maps.\n" + destination)
+      "driving directions to \(place)",
+      "Use your current location and send this destination to Apple Maps:\n\(place)")
     if location.authorizationStatus == .notDetermined {
       location.requestWhenInUseAuthorization()
       for _ in 0..<60 where location.authorizationStatus == .notDetermined {
@@ -129,7 +139,7 @@ import Network
       throw Problem("Location unavailable")
     }
     let request = MKLocalSearch.Request()
-    request.naturalLanguageQuery = destination
+    request.naturalLanguageQuery = String(place)
     let places = try await MKLocalSearch(request: request).start()
     guard let first = places.mapItems.first else { throw Problem("Destination not found") }
     let route = MKDirections.Request()

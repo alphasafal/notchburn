@@ -1,7 +1,17 @@
 import OpenUI
 import SwiftUI
 
-/// Rupees. The bill total is editable before copying.
+/// Amount in the user's local currency. The bill total is editable before copying.
+enum Money {
+  static var code: String { Locale.current.currency?.identifier ?? "USD" }
+  static var symbol: String { Locale.current.currencySymbol ?? "$" }
+  /// UPI wording only makes sense for rupees.
+  static var upi: Bool { code == "INR" }
+  static func format(_ value: Double) -> String {
+    value.formatted(.currency(code: code).precision(.fractionLength(2)))
+  }
+}
+
 @OpenUIComponent struct Split: View {
   var total: Double
   @OpenUIBinding var people: Double
@@ -9,7 +19,7 @@ import SwiftUI
   @Environment(\.accessibilityReduceMotion) private var reduced
   private var amount: Double { min(1e10, max(0, adjusted ?? total)) }
   private var count: Int { people > 0 ? Int(min(30, max(1, people.rounded()))) : 4 }
-  private var share: String { String(format: "₹%.2f", amount / Double(count)) }
+  private var share: String { Money.format(amount / Double(count)) }
   private var party: String { count == 1 ? "1 person" : "\(count) people" }
   var body: some View {
     let size = Binding<Double>(
@@ -27,9 +37,9 @@ import SwiftUI
         VStack(alignment: .trailing, spacing: 5) {
           Text("Bill total").foregroundStyle(.secondary)
           HStack(spacing: 4) {
-            Text("₹").foregroundStyle(.secondary)
+            Text(Money.symbol).foregroundStyle(.secondary)
             TextField(
-              "Total in rupees", value: Binding(get: { amount }, set: { adjusted = $0 }),
+              "Bill total", value: Binding(get: { amount }, set: { adjusted = $0 }),
               format: .number.precision(.fractionLength(0...2))
             )
             .textFieldStyle(.plain).multilineTextAlignment(.trailing).frame(width: 104)
@@ -50,9 +60,10 @@ import SwiftUI
       }
       Button {
         Store.shared.copy(
-          "Dinner split · \(party). Please send \(share) each via UPI. Thanks!")
+          "Bill split · \(party). Please send \(share) each\(Money.upi ? " via UPI" : ""). Thanks!")
       } label: {
-        Label("Copy UPI message", systemImage: "doc.on.doc").frame(maxWidth: .infinity)
+        Label(Money.upi ? "Copy UPI message" : "Copy message", systemImage: "doc.on.doc")
+          .frame(maxWidth: .infinity)
       }.buttonStyle(EmberButton())
     }.tile()
   }
