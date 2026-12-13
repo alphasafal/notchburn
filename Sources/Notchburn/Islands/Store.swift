@@ -81,6 +81,10 @@ struct Turn {
   var cliPending: Run?
   /// A short message pushed by `nb --notify`, e.g. from an AI agent hook.
   var alert: String?
+  /// The agent turn currently reported by `nb --activity` hooks, shown as a Live Activity.
+  var agent: AgentRun?
+  /// The last finished turn, for the share card.
+  @ObservationIgnored var lastReceipt: AgentRun?
   /// Pending agent permission requests, oldest first.
   var approvals: [Approval] = []
   @ObservationIgnored var modeBeforeApproval = Mode.idle
@@ -185,13 +189,13 @@ struct Turn {
       remember()
       restore(pin)
     }
-    mode = .rest(!pins.isEmpty || run != nil || cliPending != nil || alert != nil)
+    mode = .rest(!pins.isEmpty || run != nil || cliPending != nil || alert != nil || agent != nil)
   }
   func dismissAlert() {
     alert = nil
     alertTimer?.cancel()
     if mode == .island && !busy {
-      mode = .rest(!pins.isEmpty || run != nil || cliPending != nil)
+      mode = .rest(!pins.isEmpty || run != nil || cliPending != nil || agent != nil)
     }
   }
   func recordTimer(_ seconds: Double, _ label: String) {

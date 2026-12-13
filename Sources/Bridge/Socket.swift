@@ -25,7 +25,7 @@ public struct Packet: Codable, Sendable {
   public static func check(_ bytes: Data, token: String) -> Packet? {
     guard !token.isEmpty, bytes.count <= limit,
       let p = try? JSONDecoder().decode(Self.self, from: bytes), p.token == token,
-      ["start", "chunk", "end", "notify", "ask"].contains(p.type)
+      ["start", "chunk", "end", "notify", "ask", "activity"].contains(p.type)
     else { return nil }
     return p
   }

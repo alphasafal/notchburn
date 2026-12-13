@@ -165,6 +165,7 @@ extension Store {
         danger: current.risk.level == .danger, held: held)
     else { return }
     let delivered = server?.reply(to: current.packet, verdict.rawValue) ?? false
+    if delivered { recordDecision(current, verdict) }
     if !delivered && verdict != .ask {
       notice = "That \(current.tool) request had already ended. Answer it in the terminal."
     } else {
@@ -189,7 +190,8 @@ extension Store {
       mode = modeBeforeApproval
       surface.position(self, focus: focusBeforeApproval)
     } else {
-      mode = .rest(!pins.isEmpty || run != nil || cliPending != nil || alert != nil || ready)
+      mode = .rest(
+        !pins.isEmpty || run != nil || cliPending != nil || alert != nil || ready || agent != nil)
     }
   }
 }

@@ -24,6 +24,10 @@ if name == "--help" || name == "-h" {
       normal terminal prompt appears:
       "PermissionRequest": [{"matcher": "*", "hooks": [{"type": "command", "command": "nb --ask"}]}]
 
+    Usage: nb --activity
+      Claude Code hook (UserPromptSubmit, PreToolUse, Stop) that shows what the agent is
+      doing as a Live Activity in the island, and a receipt when it finishes.
+
     Usage: nb --notify [message]
       Make the island glow with a message. Without a message, reads a JSON hook
       payload from stdin (Claude Code, Codex and similar agents), for example:
@@ -42,6 +46,38 @@ func hookMessage(_ data: Data) -> String? {
   }
   if event == "Stop" || event == "agent-turn-complete" { return "Agent finished" }
   return event.isEmpty ? "" : event
+}
+if name == "--activity" {
+  // A Claude Code hook (UserPromptSubmit, PreToolUse, Stop) that reports what the agent is
+  // doing to the island. It never prints anything and always exits 0, so it can't change a
+  // decision or slow the agent down.
+  var ready = pollfd(fd: STDIN_FILENO, events: Int16(POLLIN), revents: 0)
+  guard isatty(STDIN_FILENO) == 0, poll(&ready, 1, 300) > 0,
+    let hook = try? JSONSerialization.jsonObject(
+      with: FileHandle.standardInput.readData(ofLength: 1 << 20)) as? [String: Any]
+  else { exit(0) }
+  var input: [String: Any] = [:]
+  for (key, value) in hook["tool_input"] as? [String: Any] ?? [:] {
+    // Only the fields the island shows, kept short: never whole file contents.
+    if ["file_path", "notebook_path", "command", "pattern", "url", "query", "description"]
+      .contains(key), let text = value as? String
+    {
+      input[key] = String(text.prefix(300))
+    }
+  }
+  let event: [String: Any] = [
+    "event": hook["hook_event_name"] as? String ?? "",
+    "session": hook["session_id"] as? String ?? "",
+    "tool": hook["tool_name"] as? String ?? "", "input": input, "cwd": hook["cwd"] as? String ?? "",
+    "message": String((hook["last_assistant_message"] as? String ?? "").prefix(400)),
+    "agent": "Claude Code",
+  ]
+  let bridge = ProcessInfo.processInfo.environment["NB_BRIDGE_DIR"].map { URL(fileURLWithPath: $0) }
+  if let body = try? JSONSerialization.data(withJSONObject: event, options: .withoutEscapingSlashes)
+  {
+    Sender(folder: bridge)?.publish("activity", String(decoding: body, as: UTF8.self))
+  }
+  exit(0)
 }
 if name == "--notify" {
   var text = arguments.dropFirst().joined(separator: " ")

@@ -31,7 +31,8 @@ Every other notch app ships the same fixed widgets: music, a file tray, a calend
 | Drop a CSV | An interactive bar or line chart. Hover a point to read it |
 | Run `nb npm test` | A pass/fail summary with one-click jumps to the failing line |
 | Claude Code wants to run `npm install` | The notch asks **Allow / Deny**, so you never have to switch back to the terminal |
-| Claude Code finishes | The island glows: “Agent finished” |
+| Claude Code is working | A Live Activity: *✏️ Editing Store.swift · 14 steps · 2m 31s* |
+| Claude Code finishes | An **OpenUI receipt**: files changed, commands, approvals, dangers stopped, plus a **share card** |
 
 Answers stream in as real SwiftUI controls, rendered by the [OpenUI](https://github.com/thesysdev/openui) runtime. They are not web views or screenshots.
 
@@ -109,10 +110,16 @@ Ratings are made on your Mac by fixed rules, instantly and privately, with no AI
     "PermissionRequest": [
       { "matcher": "*", "hooks": [{ "type": "command", "command": "nb --ask", "timeout": 60 }] }
     ],
-    "Stop": [{ "hooks": [{ "type": "command", "command": "nb --notify" }] }]
+    "UserPromptSubmit": [{ "hooks": [{ "type": "command", "command": "nb --activity" }] }],
+    "PreToolUse": [{ "matcher": "*", "hooks": [{ "type": "command", "command": "nb --activity" }] }],
+    "Stop": [{ "hooks": [{ "type": "command", "command": "nb --activity" }] }]
   }
 }
 ```
+
+### Live Activity and receipts
+
+With the `nb --activity` hooks, the island shows what Claude is doing right now, like a Dynamic Island Live Activity: *✏️ Editing Store.swift · 14 steps · 2m 31s*. When the turn ends, it glows and chimes. Click it for the **receipt**: an OpenUI-rendered card with time taken, steps, files changed (click to open in your editor), commands run, what you approved, and any dangerous commands Notchburn stopped. **Share card** copies a branded image of the turn to paste into X or LinkedIn. `nb --activity` never prints anything and never sends file contents, so it can't change a decision or slow Claude down.
 
 - **Safe by design.** Only a single, real mouse click can approve. Keystrokes never reach the island. Each card waits 0.7 s after it reaches the front, so a click aimed at the previous one can't land on Allow. You see the exact command, not the agent's description of it. Hidden characters are shown, and anything cut or disguised can only be denied or sent to the terminal.
 - **Always allow is narrow.** It only saves Claude Code's own suggestion for a specific rule like `Bash(npm test)`. It never saves a whole tool, a permission-mode change or new directories.

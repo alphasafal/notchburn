@@ -128,6 +128,36 @@ struct NotchView: View {
             }.frame(maxWidth: .infinity, maxHeight: .infinity).padding(.horizontal, 8)
               .contentShape(Rectangle())
           }.accessibilityLabel("\(alert). Dismiss")
+        } else if let run = model.agent, model.run == nil, !model.busy {
+          // Live Activity for an AI agent turn, fed by `nb --activity` hooks.
+          Button {
+            if run.finished != nil { model.openReceipt() } else { model.show() }
+          } label: {
+            HStack(spacing: 7) {
+              Image(systemName: run.icon)
+                .foregroundStyle(run.finished != nil ? Color.green : Color.ember)
+                .contentTransition(.symbolEffect(.replace))
+                .symbolEffect(.pulse, isActive: run.finished == nil && !reduced)
+              Text(run.current).lineLimit(1).truncationMode(.middle)
+                .contentTransition(.opacity)
+              Spacer(minLength: 6)
+              TimelineView(.periodic(from: .now, by: 1)) { t in
+                Text(
+                  run.finished != nil
+                    ? "Receipt ↗"
+                    : "\(run.steps) · \(AgentRun.format(t.date.timeIntervalSince(run.started)))"
+                )
+                .monospacedDigit().lineLimit(1)
+              }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity).padding(.horizontal, 8)
+            .contentShape(Rectangle())
+          }
+          .animation(reduced ? nil : .smooth(duration: 0.25), value: run.current)
+          .accessibilityLabel(
+            run.finished != nil
+              ? "\(run.agent) finished, \(run.steps) steps. Open receipt"
+              : "\(run.agent): \(run.current)")
         } else if model.ready && model.run == nil {
           Button {
             model.show()
