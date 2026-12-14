@@ -140,7 +140,7 @@ struct NotchView: View {
                 Image(systemName: run.icon).foregroundStyle(Color.ember)
                   .contentTransition(.symbolEffect(.replace))
                   .symbolEffect(.pulse, isActive: !reduced)
-                Text(run.current).lineLimit(1).truncationMode(.tail)
+                Text(notched ? run.brief : run.current).lineLimit(1).truncationMode(.middle)
                   .contentTransition(.opacity)
               }.frame(maxWidth: notched ? 120 : .infinity, alignment: .leading)
               Spacer(minLength: 6)

@@ -10,3 +10,6 @@ DerivedData/
 .idea/
 node_modules/
 .claude/
+
+# Rendered story scenes (rebuild: STORY_DIR=docs/video/scenes swift test --filter testRenderStory)
+docs/video/scenes/

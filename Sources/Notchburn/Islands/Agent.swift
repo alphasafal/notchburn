@@ -76,6 +76,14 @@ struct AgentRun: Equatable {
   var steps: Int { tally.steps }
   var files: [String] { tally.files }
   var commands: [String] { tally.commands }
+  /// The current step without its verb ("Store.swift", "swift build"), for the narrow space
+  /// beside a hardware notch; the icon already says what kind of step it is.
+  var brief: String {
+    let parts = current.split(separator: " ", maxSplits: 1)
+    guard parts.count == 2, ["Editing", "Writing", "Running", "Reading"].contains(String(parts[0]))
+    else { return current }
+    return String(parts[1])
+  }
   func idle(at now: Date) -> Bool {
     finished == nil && now.timeIntervalSince(lastEvent) > Self.idleAfter
   }
@@ -106,7 +114,9 @@ struct AgentRun: Equatable {
     switch tool {
     case "Edit", "MultiEdit", "Write", "NotebookEdit":
       icon = "pencil"
-      current = (tool == "Write" ? "Writing " : "Editing ") + (file.map(display) ?? "a file")
+      current =
+        (tool == "Write" ? "Writing " : "Editing ")
+        + (file.map { URL(fileURLWithPath: $0).lastPathComponent } ?? "a file")
     case "Bash":
       icon = "terminal"
       current = "Running " + String((command ?? "a command").prefix(60))
