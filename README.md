@@ -24,7 +24,7 @@ Watch Claude Code work, approve risky commands with a plain-English warning and 
 
 <p align="center">
   <a href="docs/media/notchburn-story.mp4"><img src="docs/media/notchburn-story.gif" alt="Before: an agent's approval buried in a terminal and a blind yes. After: the notch warns in plain English, shows the diff, and ends with a receipt" width="760"></a><br>
-  <b><a href="docs/media/notchburn-story.mp4">▶︎ Watch the 75-second story, with voiceover</a></b> · <a href="docs/media/notchburn-story-60s.mp4">60-second cut</a> · <a href="docs/media/notchburn-story.srt">captions</a>
+  <b><a href="docs/media/notchburn-story.mp4">▶︎ Watch the 84-second story, narrated</a></b> · <a href="docs/media/notchburn-story-60s.mp4">60-second cut</a> · <a href="docs/media/notchburn-story.srt">captions</a>
 </p>
 
 <table>

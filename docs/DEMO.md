@@ -4,7 +4,7 @@ There are two videos. Make both.
 
 | | **A. The story** (ready now) | **B. The real thing** (you record it) |
 | --- | --- | --- |
-| What | 75 s narrated before → after story, plus a 62 s cut | 45–60 s screen recording on your MacBook |
+| What | 84 s narrated before → after story, plus a 58 s cut | 45–60 s screen recording on your MacBook |
 | Built from | The app's real SwiftUI views, rendered offscreen | Your actual notch, cursor and clicks |
 | Voice | Siri neural voice (Riya), or your own voice line by line | Your voice, or captions only |
 | Use it for | Hackathon submission, README, YouTube, LinkedIn | X / Threads / Reddit posts, the README hero |
@@ -20,7 +20,7 @@ Judges and people on X trust a real recording more than a rendered one, so **pos
 
 ```bash
 STORY_DIR=docs/video/scenes swift test --filter testRenderStory   # 17 scenes, 2560×1440
-bash Scripts/make-story-video.sh                                  # full story, ~75 s
+bash Scripts/make-story-video.sh                                  # full story, ~84 s
 CUT=short bash Scripts/make-story-video.sh                        # 60-second cut
 ```
 
@@ -143,7 +143,7 @@ The README already links to the MP4s in `docs/media/` and shows the GIFs, so it 
 The posts are drafted in `LAUNCH.md`. Order:
 
 1. **Upload the videos first:**
-   - YouTube (unlisted is fine) for the 75-second story, which gives the submission a link that always plays.
+   - YouTube (unlisted is fine) for the 84-second story, which gives the submission a link that always plays.
    - X and LinkedIn: upload the MP4 natively, never as a link, because native video gets far more reach.
 2. **Submit to the hackathon** with the story video, the repository link, the release link and the real recording.
 3. **Post on X** (the main post plus the thread, with the real recording attached), then LinkedIn, then Show HN and r/macapps a few hours apart.
