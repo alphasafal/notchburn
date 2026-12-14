@@ -59,11 +59,13 @@ import SwiftUI
       case .title(let big, let small):
         VStack(spacing: 14) {
           if big == "Notchburn" {
-            Image(systemName: "flame.fill").font(.system(size: 72)).foregroundStyle(Color.ember.gradient)
+            Image(systemName: "flame.fill").font(.system(size: 72)).foregroundStyle(
+              Color.ember.gradient)
           }
           Text(big).font(.system(size: 64, weight: .bold, design: .rounded))
           if !small.isEmpty {
-            Text(small).font(.system(size: 26, weight: .medium)).foregroundStyle(.white.opacity(0.8))
+            Text(small).font(.system(size: 26, weight: .medium)).foregroundStyle(
+              .white.opacity(0.8))
           }
         }
         .foregroundStyle(.white).multilineTextAlignment(.center)
@@ -78,7 +80,8 @@ import SwiftUI
         .padding(.horizontal, 60).frame(maxHeight: .infinity)
       case .end:
         VStack(spacing: 16) {
-          Image(systemName: "flame.fill").font(.system(size: 80)).foregroundStyle(Color.ember.gradient)
+          Image(systemName: "flame.fill").font(.system(size: 80)).foregroundStyle(
+            Color.ember.gradient)
           Text("Notchburn").font(.system(size: 66, weight: .bold, design: .rounded))
           Text("Free & open source for macOS").font(.system(size: 26, weight: .medium))
             .foregroundStyle(.white.opacity(0.85))
@@ -148,9 +151,12 @@ import SwiftUI
     var body: some View {
       VStack(spacing: 0) {
         HStack(spacing: 7) {
-          ForEach([Color.red, .yellow, .green], id: \.self) { Circle().fill($0.opacity(0.85)).frame(width: 12) }
+          ForEach([Color.red, .yellow, .green], id: \.self) {
+            Circle().fill($0.opacity(0.85)).frame(width: 12)
+          }
           Spacer()
-          Text(title).font(.system(size: 13, weight: .semibold)).foregroundStyle(.white.opacity(0.7))
+          Text(title).font(.system(size: 13, weight: .semibold)).foregroundStyle(
+            .white.opacity(0.7))
           Spacer()
         }.padding(.horizontal, 12).frame(height: 30).background(Color(white: dark ? 0.12 : 0.17))
         content.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -166,11 +172,19 @@ import SwiftUI
       Window(title: "Cart.swift — my-shop", dark: false) {
         HStack(alignment: .top, spacing: 0) {
           VStack(alignment: .leading, spacing: 7) {
-            ForEach(["my-shop", "  Sources", "    Cart.swift", "    Store.swift", "    Checkout.swift", "  Tests", "  README.md"], id: \.self) {
-              Text($0).font(.system(size: 13, design: .monospaced)).foregroundStyle(.white.opacity(0.65))
+            ForEach(
+              [
+                "my-shop", "  Sources", "    Cart.swift", "    Store.swift", "    Checkout.swift",
+                "  Tests", "  README.md",
+              ], id: \.self
+            ) {
+              Text($0).font(.system(size: 13, design: .monospaced)).foregroundStyle(
+                .white.opacity(0.65))
             }
-          }.padding(14).frame(width: 190, alignment: .leading).frame(maxHeight: .infinity, alignment: .top)
-            .background(Color(white: 0.09))
+          }.padding(14).frame(width: 190, alignment: .leading).frame(
+            maxHeight: .infinity, alignment: .top
+          )
+          .background(Color(white: 0.09))
           VStack(alignment: .leading, spacing: 6) {
             code("struct Cart {", .pink)
             code("  var items: [Item] = []", .white)
@@ -188,7 +202,8 @@ import SwiftUI
       }.frame(width: 860, height: 470)
     }
     private func code(_ s: String, _ c: Color) -> some View {
-      Text(s.isEmpty ? " " : s).font(.system(size: 15, design: .monospaced)).foregroundStyle(c.opacity(0.85))
+      Text(s.isEmpty ? " " : s).font(.system(size: 15, design: .monospaced)).foregroundStyle(
+        c.opacity(0.85))
     }
   }
   struct Terminal: View {
@@ -245,7 +260,9 @@ import SwiftUI
     try fm.createDirectory(at: dir, withIntermediateDirectories: true)
     var captions: [String: String] = [:]
     let captionFile = repo.appendingPathComponent("docs/video/captions.tsv")
-    for line in (try? String(contentsOf: captionFile, encoding: .utf8))?.split(separator: "\n") ?? [] {
+    for line in (try? String(contentsOf: captionFile, encoding: .utf8))?.split(separator: "\n")
+      ?? []
+    {
       let parts = line.split(separator: "\t", maxSplits: 1)
       if parts.count == 2 { captions[String(parts[0])] = String(parts[1]) }
     }
@@ -263,9 +280,12 @@ import SwiftUI
     window.contentView = host
     window.alphaValue = 0
     window.orderBack(nil)
-    func shot(_ name: String, _ layer: Layer = .none, caption: String? = nil, settle: Int = 800) async throws {
+    func shot(_ name: String, _ layer: Layer = .none, caption: String? = nil, settle: Int = 800)
+      async throws
+    {
       let key = String(name.prefix(3))
-      host.rootView = AnyView(Stage(model: s, layer: layer, caption: caption ?? captions[key] ?? ""))
+      host.rootView = AnyView(
+        Stage(model: s, layer: layer, caption: caption ?? captions[key] ?? ""))
       try await Task.sleep(for: .milliseconds(settle))
       host.layoutSubtreeIfNeeded()
       guard let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds) else { return }
@@ -274,7 +294,8 @@ import SwiftUI
         .write(to: dir.appendingPathComponent(name + ".png"))
     }
     func ask(_ body: String) -> Approval? {
-      guard var card = Approval.parse(Packet(token: "t", id: UUID(), type: "ask", body: body)) else {
+      guard var card = Approval.parse(Packet(token: "t", id: UUID(), type: "ask", body: body))
+      else {
         return nil
       }
       card.armed = .distantPast
@@ -305,12 +326,25 @@ import SwiftUI
     // Approvals.
     let edit = LineDiff.make(
       old: "func total() -> Double {\n  items.reduce(0) { $0 + $1.price }\n}",
-      new: "func total() -> Double {\n  let sum = items.reduce(0) { $0 + $1.price * $1.qty }\n  return sum * 1.18  // incl. tax\n}")
-    let wire = String(decoding: (try? JSONSerialization.data(withJSONObject: edit.wire)) ?? Data(), as: UTF8.self)
+      new:
+        "func total() -> Double {\n  let sum = items.reduce(0) { $0 + $1.price * $1.qty }\n  return sum * 1.18  // incl. tax\n}"
+    )
+    let wire = String(
+      decoding: (try? JSONSerialization.data(withJSONObject: edit.wire)) ?? Data(), as: UTF8.self)
     let cards = [
-      ("s06", #"{"agent":"Claude Code","tool":"Bash","summary":"rm -rf ~/Projects/old-site","command":"rm -rf ~/Projects/old-site","cwd":"/Users/you/my-shop"}"#),
-      ("s07", #"{"agent":"Claude Code","tool":"Edit","summary":"/Users/you/my-shop/Sources/Cart.swift","file":"/Users/you/my-shop/Sources/Cart.swift","cwd":"/Users/you/my-shop","always_rule":"Sources/Cart.swift","added":"# + "\(edit.added),\"removed\":\(edit.removed),\"diff\":" + wire + "}"),
-      ("s08", #"{"agent":"Claude Code","tool":"Bash","summary":"swift test","command":"swift test","cwd":"/Users/you/my-shop","always_rule":"swift test"}"#),
+      (
+        "s06",
+        #"{"agent":"Claude Code","tool":"Bash","summary":"rm -rf ~/Projects/old-site","command":"rm -rf ~/Projects/old-site","cwd":"/Users/you/my-shop"}"#
+      ),
+      (
+        "s07",
+        #"{"agent":"Claude Code","tool":"Edit","summary":"/Users/you/my-shop/Sources/Cart.swift","file":"/Users/you/my-shop/Sources/Cart.swift","cwd":"/Users/you/my-shop","always_rule":"Sources/Cart.swift","added":"#
+          + "\(edit.added),\"removed\":\(edit.removed),\"diff\":" + wire + "}"
+      ),
+      (
+        "s08",
+        #"{"agent":"Claude Code","tool":"Bash","summary":"swift test","command":"swift test","cwd":"/Users/you/my-shop","always_rule":"swift test"}"#
+      ),
     ]
     for (name, body) in cards {
       guard let card = ask(body) else { continue }
@@ -323,7 +357,8 @@ import SwiftUI
     run.approved = 2
     run.dangerStopped = ["rm -rf ~/Projects/old-site"]
     for (tool, input) in [
-      ("Edit", ["file_path": "/Users/you/my-shop/Sources/Cart.swift"]), ("Bash", ["command": "swift test"]),
+      ("Edit", ["file_path": "/Users/you/my-shop/Sources/Cart.swift"]),
+      ("Bash", ["command": "swift test"]),
     ] {
       run.apply(event: "PreToolUse", tool: tool, input: input, now: .now)
       run.apply(event: "PostToolUse", tool: tool, input: input, now: .now)
