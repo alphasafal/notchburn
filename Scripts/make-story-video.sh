@@ -3,11 +3,15 @@
 #   1. STORY_DIR=docs/video/scenes swift test --filter testRenderStory   (renders the scenes)
 #   2. bash Scripts/make-story-video.sh                                   (voice + edit)
 #
-# Voice: macOS text-to-speech by default (VOICE="Samantha", RATE=172). For a real human voice,
-# record each line of docs/video/narration.tsv (Voice Memos or QuickTime) and save it as
-# docs/video/voice/s01.m4a, s02.m4a, … Any recorded line replaces the synthetic one.
-# Better synthetic voice: System Settings → Accessibility → Spoken Content → System voice →
-# Manage Voices → download "Ava (Premium)" or "Zoe (Premium)", then VOICE="Ava (Premium)".
+# Voice: the Siri voice Riya (English, India) by default, through Scripts/speak.swift.
+#   VOICE=<identifier>   any voice from `swift Scripts/speak.swift --list` (Siri, Premium, Enhanced)
+#   VOICE=Samantha       a plain `say` voice name also works
+#   RATE                 0…1 for identifiers (default 0.5), words per minute for `say` (default 182)
+# If the voice isn't installed on this Mac, it falls back to `say -v Samantha` with a warning.
+# More Siri voices: System Settings → Accessibility → Spoken Content → System voice → Manage Voices.
+#
+# Your own voice: record each line of docs/video/narration.tsv (Voice Memos or QuickTime) and save
+# it as docs/video/voice/s01.m4a, s02.m4a, … Any recorded line replaces the synthetic one.
 #
 # Output: docs/media/notchburn-story.mp4 (1080p, H.264 + AAC), .srt subtitles, and a short
 # silent README GIF (docs/media/notchburn-story.gif).
@@ -16,9 +20,13 @@ root="$(cd "$(dirname "$0")/.." && pwd)"
 video="$root/docs/video"
 scenes="$video/scenes"
 out="$root/docs/media"
-voice="${VOICE:-Samantha}"
-rate="${RATE:-182}"
-# CUT=short makes a ~60 s version (skips the side-by-side and the stats scenes).
+voice="${VOICE:-com.apple.siri.natural.Riya}"
+if [[ "$voice" == *.*.* ]]; then rate="${RATE:-0.5}"; else rate="${RATE:-182}"; fi
+if [ "${CUT:-full}" = "short" ] && [ -z "${RATE:-}" ]; then
+  if [[ "$voice" == *.*.* ]]; then rate=0.56; else rate=200; fi
+fi
+# CUT=short makes a ~60 s version: it skips the side-by-side, tiny-apps and stats scenes, and
+# speaks about 10% faster.
 cut="${CUT:-full}"
 name="notchburn-story"
 [ "$cut" = "short" ] && name="notchburn-story-60s"
@@ -39,7 +47,7 @@ index=0
 : > "$out/$name.srt"
 while IFS=$'\t' read -r id text; do
   [ -n "$id" ] || continue
-  if [ "$cut" = "short" ] && { [ "$id" = "s10" ] || [ "$id" = "s12" ]; }; then continue; fi
+  if [ "$cut" = "short" ] && { [ "$id" = "s10" ] || [ "$id" = "s11" ] || [ "$id" = "s12" ]; }; then continue; fi
   index=$((index + 1))
   # 1. Voice: a human recording if there is one, else text-to-speech.
   recorded=""
@@ -47,8 +55,13 @@ while IFS=$'\t' read -r id text; do
   if [ -n "$recorded" ]; then
     ffmpeg -nostdin -loglevel error -y -i "$recorded" -ar 48000 -ac 2 "$work/$id.wav"
   else
-    say -v "$voice" -r "$rate" -o "$work/$id.aiff" "$text" < /dev/null
-    ffmpeg -nostdin -loglevel error -y -i "$work/$id.aiff" -ar 48000 -ac 2 "$work/$id.wav"
+    if [[ "$voice" == *.*.* ]] && swift "$root/Scripts/speak.swift" "$voice" "$work/$id.caf" "$text" "$rate" < /dev/null; then
+      ffmpeg -nostdin -loglevel error -y -i "$work/$id.caf" -ar 48000 -ac 2 "$work/$id.wav"
+    else
+      [[ "$voice" == *.*.* ]] && echo "  ⚠︎ $voice isn't available here; using Samantha" >&2 && voice=Samantha && rate=182
+      say -v "$voice" -r "$rate" -o "$work/$id.aiff" "$text" < /dev/null
+      ffmpeg -nostdin -loglevel error -y -i "$work/$id.aiff" -ar 48000 -ac 2 "$work/$id.wav"
+    fi
   fi
   speech=$(duration "$work/$id.wav")
   # 2. Scene length: the line plus a breath (longer on the first and last scenes).

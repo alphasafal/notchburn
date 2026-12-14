@@ -6,7 +6,7 @@ There are two videos. Make both.
 | --- | --- | --- |
 | What | 75 s narrated before → after story, plus a 62 s cut | 45–60 s screen recording on your MacBook |
 | Built from | The app's real SwiftUI views, rendered offscreen | Your actual notch, cursor and clicks |
-| Voice | Text-to-speech, or your own voice line by line | Your voice, or captions only |
+| Voice | Siri neural voice (Riya), or your own voice line by line | Your voice, or captions only |
 | Use it for | Hackathon submission, README, YouTube, LinkedIn | X / Threads / Reddit posts, the README hero |
 | File | [`docs/media/notchburn-story.mp4`](media/notchburn-story.mp4) | `docs/media/notchburn-real.mp4` |
 
@@ -26,16 +26,21 @@ CUT=short bash Scripts/make-story-video.sh                        # 60-second cu
 
 The output is `docs/media/notchburn-story.mp4` (1080p, H.264 + AAC, loudness-normalised), a matching `.srt` subtitle file, and a small silent `notchburn-story.gif` for the README.
 
-### Use a real human voice (recommended)
+### The voice
 
-The default voice is macOS text-to-speech. It's clear, but people can tell. You have two options:
+The video is narrated by **Riya**, a Siri neural voice (English, India), through [`Scripts/speak.swift`](../Scripts/speak.swift). The `say` command can't use Siri or Premium voices, so the script calls Apple's speech framework directly. If Riya isn't installed on the Mac building the video, it falls back to Samantha and prints a warning.
 
-1. **Record yourself.** Read each line of the script below into Voice Memos or QuickTime (File → New Audio Recording). Save it as `docs/video/voice/s01.m4a`, `s02.m4a` and so on, then re-run the script. Every recorded line replaces the synthetic one, and the scene timing adjusts to your pace. Use a quiet room, hold the phone or mic about 20 cm away, and leave half a second of silence before and after each line.
-2. **Use a better Mac voice.** Go to System Settings → Accessibility → Spoken Content → System voice → Manage Voices, and download **Ava (Premium)** or **Zoe (Premium)**. Then run `VOICE="Ava (Premium)" bash Scripts/make-story-video.sh`.
+To use a different voice:
+
+1. Download one in System Settings → Accessibility → Spoken Content → System voice → Manage Voices. Siri voices and voices marked Premium or Enhanced sound the most human.
+2. Find its identifier: `swift Scripts/speak.swift --list`
+3. Rebuild: `VOICE=com.apple.siri.natural.Riya bash Scripts/make-story-video.sh` (put your voice's identifier after `VOICE=`). `RATE=0.45` slows it down, `0.55` speeds it up.
+
+**Your own voice:** read each line of the script below into Voice Memos or QuickTime (File → New Audio Recording). Save them as `docs/video/voice/s01.m4a`, `s02.m4a` and so on, then rebuild. Every recorded line replaces the synthetic one, and the scenes re-time to your pace. Use a quiet room, keep the mic about 20 cm away, and leave half a second of silence before and after each line.
 
 ### The script
 
-`[[slnc 200]]` is a 200 ms pause for text-to-speech. When you read the lines yourself, just take a breath there.
+`[[slnc 200]]` is a 200 ms pause for the synthetic voice. When you read the lines yourself, just take a breath there.
 
 | # | On screen | Voiceover | Caption |
 | --- | --- | --- | --- |
@@ -53,7 +58,7 @@ The default voice is macOS text-to-speech. It's clear, but people can tell. You 
 | s12 | Trust stats | “It runs on your Mac, adds about eight milliseconds per step, and never sends your files.” | On-device · ~8 ms per step · never sends your files · click-only approval |
 | s13 | End card with the GitHub address | “Notchburn. Free and open source, on GitHub.” | *(end card)* |
 
-To change any line, edit [`docs/video/narration.tsv`](video/narration.tsv) (voice) or [`docs/video/captions.tsv`](video/captions.tsv) (on-screen text) and rebuild. The 60-second cut drops s10 and s12.
+To change any line, edit [`docs/video/narration.tsv`](video/narration.tsv) (voice) or [`docs/video/captions.tsv`](video/captions.tsv) (on-screen text) and rebuild. The 60-second cut drops s10, s11 and s12 and speaks about 10% faster.
 
 ---
 

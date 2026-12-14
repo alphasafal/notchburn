@@ -1,44 +1,40 @@
 1
-00:00:00,300 --> 00:00:04,484
+00:00:00,300 --> 00:00:04,489
 Your AI coding agent just asked to delete a folder. Would you notice?
 
 2
-00:00:05,780 --> 00:00:09,346
+00:00:05,790 --> 00:00:09,091
 Today, approvals hide in a terminal you're not even looking at.
 
 3
-00:00:10,200 --> 00:00:15,166
+00:00:09,940 --> 00:00:14,995
 And when you switch back, it's a wall of text. So you skim, and type yes.
 
 4
-00:00:16,020 --> 00:00:20,669
+00:00:15,840 --> 00:00:20,833
 Meet Notchburn. Your MacBook's notch, as a control room for your AI agent.
 
 5
-00:00:21,520 --> 00:00:25,517
+00:00:21,680 --> 00:00:25,409
 While Claude Code works, the notch shows what it's doing, right now.
 
 6
-00:00:26,370 --> 00:00:34,617
+00:00:26,260 --> 00:00:35,821
 Something risky? The notch drops down and says it in plain English. It glows red, and allowing it takes a press and hold. Deny is one click.
 
 7
-00:00:35,920 --> 00:00:39,588
+00:00:37,120 --> 00:00:40,374
 Code changes come with the exact diff, before you allow them.
 
 8
-00:00:40,440 --> 00:00:44,612
+00:00:41,220 --> 00:00:45,138
 Safe things are one click, or always allow, so it stops asking.
 
 9
-00:00:45,460 --> 00:00:50,559
+00:00:45,990 --> 00:00:51,239
 When it's done, you get a receipt, generated with OpenUI. Share it in one click.
 
 10
-00:00:51,410 --> 00:00:56,400
-It also splits bills, charts spreadsheets, and keeps a focus timer in your notch.
-
-11
-00:00:57,250 --> 00:01:00,497
+00:00:52,090 --> 00:00:55,651
 Notchburn. Free and open source, on GitHub.
 
