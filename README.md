@@ -1,11 +1,11 @@
 <div align="center">
 
-<img src="docs/Demo.gif" alt="A focus timer streams into the notch panel, then shrinks into a live pin" width="720">
+<img src="docs/media/agent-demo.gif" alt="The notch shows Claude Code's live progress, asks before deleting a folder, previews a code diff, and ends with an OpenUI receipt" width="760">
 
 # Notchburn
 
-**Your MacBook notch, turned into tiny live apps.**
-Ask a question, drop a file or run a command, and get a native, interactive SwiftUI widget that grows out of the notch, not a wall of chat text.
+**Your MacBook notch, turned into the control room for your AI coding agent and into tiny live apps.**
+Watch Claude Code work, approve risky commands with a plain-English warning and a diff, and get a receipt when it's done. Or ask a question, drop a file or run a command and get a native SwiftUI widget, not a wall of chat text.
 
 [![CI](https://github.com/alphasafal/notchburn/actions/workflows/build.yml/badge.svg)](https://github.com/alphasafal/notchburn/actions/workflows/build.yml)
 [![Release](https://img.shields.io/github/v/release/alphasafal/notchburn?include_prereleases&sort=semver)](https://github.com/alphasafal/notchburn/releases)
@@ -14,11 +14,43 @@ Ask a question, drop a file or run a command, and get a native, interactive Swif
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Built with OpenUI](https://img.shields.io/badge/built%20with-OpenUI-ff6e36)](https://github.com/thesysdev/openui)
 
-[Download](https://github.com/alphasafal/notchburn/releases/latest) · [Features](#features) · [Agents & terminal](#your-terminal-and-ai-agents-in-the-notch) · [How it works](#how-it-works) · [Contributing](CONTRIBUTING.md)
+[Download](https://github.com/alphasafal/notchburn/releases/latest) · [See it](#see-it-in-action) · [Features](#features) · [Agents & terminal](#your-terminal-and-ai-agents-in-the-notch) · [How it works](#how-it-works) · [Contributing](CONTRIBUTING.md)
 
 </div>
 
 ---
+
+## See it in action
+
+<p align="center">
+  <a href="docs/media/notchburn-story.mp4"><img src="docs/media/notchburn-story.gif" alt="Before: an agent's approval buried in a terminal and a blind yes. After: the notch warns in plain English, shows the diff, and ends with a receipt" width="760"></a><br>
+  <b><a href="docs/media/notchburn-story.mp4">▶︎ Watch the 75-second story, with voiceover</a></b> · <a href="docs/media/notchburn-story-60s.mp4">60-second cut</a> · <a href="docs/media/notchburn-story.srt">captions</a>
+</p>
+
+<table>
+<tr>
+<td width="33%"><img src="docs/media/approval-danger.jpg" alt="Danger card: Deletes ~/Projects/old-site and everything inside it, with Hold to allow"><br><b>🔴 Danger asks first.</b> Plain-English warning, red glow, press-and-hold to allow.</td>
+<td width="33%"><img src="docs/media/approval-edit.jpg" alt="Edit card with a red and green diff of Cart.swift"><br><b>🟠 See the diff.</b> Every file edit previewed before you allow it.</td>
+<td width="33%"><img src="docs/media/approval-safe.jpg" alt="Safe card for npm test with Always allow"><br><b>🟢 Safe is one click.</b> Or <i>Always allow</i> so it stops asking.</td>
+</tr>
+<tr>
+<td><img src="docs/media/live-activity.jpg" alt="Live Activity in the notch: Store.swift, 2 steps, 1m 14s"><br><b>Live Activity.</b> What your agent is doing right now.</td>
+<td><img src="docs/media/receipt.jpg" alt="OpenUI receipt: steps, files changed, commands, approvals, dangerous command stopped"><br><b>OpenUI receipt.</b> Files, commands, approvals and dangers stopped.</td>
+<td><img src="docs/media/share-card.jpg" alt="Share card: Claude Code worked for 1m 19s, Notchburn stopped 1 dangerous command"><br><b>Share card.</b> One click, paste into X or LinkedIn.</td>
+</tr>
+</table>
+
+<p align="center"><a href="docs/media/agent-demo.mp4">▶︎ Watch the walkthrough (MP4)</a> · <a href="docs/Demo.gif">Widgets demo (GIF)</a></p>
+
+<details>
+<summary><b>More: bills, charts and timers</b></summary>
+
+<img src="docs/Demo.gif" alt="A focus timer streams into the notch panel, then shrinks into a live pin" width="640">
+
+<img src="docs/Bill.png" alt="Split a bill" width="420"> <img src="docs/Chart.png" alt="Plot a column" width="420">
+</details>
+
+> Screens and videos on this page are rendered from the app's real SwiftUI views. To rebuild them, or to record your own demo on a real Mac, see [docs/DEMO.md](docs/DEMO.md).
 
 ## Why
 
