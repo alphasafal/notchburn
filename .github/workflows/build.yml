@@ -20,7 +20,7 @@ jobs:
     runs-on: xcode-27
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: swift-format lint
         run: swift format lint --strict --recursive --configuration .swift-format Sources Tests
 
@@ -29,11 +29,11 @@ jobs:
     runs-on: xcode-27
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Show compiler and SDK
         run: xcodebuild -version && swift --version
       - name: Cache SwiftPM
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: .build
           key: spm-${{ runner.os }}-${{ hashFiles('Package.resolved', 'Package.swift') }}
@@ -44,7 +44,7 @@ jobs:
         run: swift test
       - name: Package app
         run: bash Scripts/package.sh
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: Notchburn-${{ github.sha }}
           path: |
@@ -61,7 +61,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Show compiler and SDK
         run: xcodebuild -version && swift --version
       - name: Tag matches app version
